@@ -345,8 +345,8 @@ fn test_sg_test_rejects_snapshot_directory_outside_test_dir() -> Result<()> {
     .current_dir(dir.path())
     .args(["test", "--update-all"])
     .assert()
-    .failure()
-    .stderr(contains("snapshotDir must be a subdirectory of testDir"));
+    .code(8)
+    .stderr(contains("Invalid snapshotDir `../snapshots`"));
   assert!(!dir.path().join("snapshots").exists());
   Ok(())
 }

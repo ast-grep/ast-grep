@@ -75,8 +75,7 @@ impl HarnessBuilder<'_> {
         && relative_path
           .components()
           .all(|c| matches!(c, Component::Normal(_))),
-      "snapshotDir must be a subdirectory of testDir and use a relative path without '..': {}",
-      snapshot_dirname.display()
+      EC::InvalidSnapshotDir(snapshot_dirname.to_path_buf())
     );
     let snapshot_path = test_path.join(relative_path);
     let walker = WalkBuilder::new(&test_path)
