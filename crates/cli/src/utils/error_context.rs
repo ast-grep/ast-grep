@@ -36,6 +36,7 @@ pub enum ErrorContext {
   InvalidRuleId(PathBuf),
   ParseTest(PathBuf),
   InvalidGlobalUtils,
+  InvalidSnapshotDir(PathBuf),
   GlobPattern,
   BuildGlobs,
   UnrecognizableLanguage(String),
@@ -86,8 +87,16 @@ impl ErrorContext {
       NoTestDirConfigured | NoUtilDirConfigured => 5,
       ReadConfiguration | ReadRule(_) | WalkRuleDir(_) | WriteFile(_) => 6,
       StdInIsNotInteractive | TrustRequiresInteractiveTerminal => 7,
-      ParseTest(_) | ParseRule(_) | ParseConfiguration | ParsePattern | ParseSelector
-      | InvalidGlobalUtils | LangInjection | DuplicateRuleId(_) | InvalidRuleId(_) => 8,
+      ParseTest(_)
+      | ParseRule(_)
+      | ParseConfiguration
+      | ParsePattern
+      | ParseSelector
+      | InvalidGlobalUtils
+      | InvalidSnapshotDir(_)
+      | LangInjection
+      | DuplicateRuleId(_)
+      | InvalidRuleId(_) => 8,
       GlobPattern | BuildGlobs => 9,
       CannotInferShell => 10,
       ProjectAlreadyExist | FileAlreadyExist(_) => 17,
@@ -189,6 +198,11 @@ impl ErrorMessage {
         "Error occurs when parsing global utility rules",
         "Please check the YAML rules inside the rule directory",
         UTILITY_RULE,
+      ),
+      InvalidSnapshotDir(dir) => Self::new(
+        format!("Invalid snapshotDir `{}`", dir.display()),
+        "snapshotDir must be a subdirectory of testDir. Please use a relative path without `..`.",
+        CONFIG_REFERENCE,
       ),
       UnrecognizableLanguage(lang) => Self::new(
         format!("Language `{lang}` is not supported"),

@@ -301,3 +301,68 @@ fn test_sg_test_follow_symlinked_test_dir() -> Result<()> {
   drop(dir);
   Ok(())
 }
+
+#[test]
+fn test_sg_test_reuses_generated_snapshots() -> Result<()> {
+  for snapshot_dir in ["__snapshots__", "snapshots", "./snapshots"] {
+    let config = format!("{CONFIG}  snapshotDir: {snapshot_dir}\n");
+    let dir = create_test_files([
+      ("sgconfig.yml", config.as_str()),
+      ("rules/test-rule.yml", RULE),
+      ("rule-tests/test-rule-test.yml", TEST),
+    ])?;
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(["test", "--update-all"])
+      .assert()
+      .success();
+    assert!(
+      dir
+        .path()
+        .join("rule-tests")
+        .join(snapshot_dir)
+        .join("test-rule-snapshot.yml")
+        .is_file()
+    );
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .arg("test")
+      .assert()
+      .success();
+  }
+  Ok(())
+}
+
+#[test]
+fn test_sg_test_rejects_invalid_snapshot_directories() -> Result<()> {
+  let absolute_root = TempDir::new()?;
+  let absolute_snapshot_dir = absolute_root.path().join("snapshots");
+  let absolute_snapshot_dir = absolute_snapshot_dir
+    .to_str()
+    .expect("valid temporary path");
+  for snapshot_dir in [
+    "",
+    ".",
+    "../snapshots",
+    "snapshots/../other",
+    absolute_snapshot_dir,
+  ] {
+    let snapshot_dir_yaml = serde_saphyr::to_string(&snapshot_dir)?;
+    let config = format!("{CONFIG}  snapshotDir: {snapshot_dir_yaml}");
+    let dir = create_test_files([
+      ("sgconfig.yml", config.as_str()),
+      ("rules/test-rule.yml", RULE),
+      ("rule-tests/test-rule-test.yml", TEST),
+    ])?;
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(["test", "--update-all"])
+      .assert()
+      .code(8)
+      .stderr(contains(format!("Invalid snapshotDir `{snapshot_dir}`")));
+    assert_eq!(std::fs::read_dir(dir.path().join("rule-tests"))?.count(), 1);
+    assert!(!dir.path().join("snapshots").exists());
+    assert!(!absolute_root.path().join("snapshots").exists());
+  }
+  Ok(())
+}
