@@ -676,6 +676,85 @@ fix: |-
   assert_eq!(fixed_text, "alert('Hello, world!')\nalert('Another log')");
 }
 
+const LABELED_RULE: &str = r"
+id: use-alert
+language: TypeScript
+message: Use alert instead of console.log
+rule:
+  pattern: console.log($A)
+labels:
+  A:
+    style: primary
+    message: this argument
+fix: alert($A)
+";
+
+#[tokio::test]
+async fn test_quick_fix_replaces_whole_match_when_label_is_narrower() {
+  let mut client = create_lsp_framed(LABELED_RULE).await;
+  let file_uri = "file:///Users/codes/ast-grep-vscode/test.ts";
+  let file_content = "console.log('hi')\n";
+  send_did_open_framed(&mut client, file_uri, "typescript", file_content).await;
+  let diagnostics = wait_for_diagnostics(&mut client)
+    .await
+    .expect("No diagnostics received");
+  let diagnostics = diagnostics
+    .as_array()
+    .expect("Diagnostics should be an array");
+  assert_eq!(diagnostics.len(), 1, "Expected 1 diagnostic");
+  // the diagnostic points at the labeled argument only
+  assert_eq!(diagnostics[0]["range"]["start"]["character"], 12);
+  assert_eq!(diagnostics[0]["range"]["end"]["character"], 16);
+
+  let code_action = request_code_action(&mut client, file_uri, &diagnostics[0])
+    .await
+    .expect("No code action response");
+  let actions = code_action["result"]
+    .as_array()
+    .expect("Result should be an array");
+  assert_eq!(actions.len(), 1, "Expected 1 code action");
+  let fixed_text = apply_all_code_actions(file_content, actions);
+  assert_eq!(fixed_text, "alert('hi')");
+}
+
+#[tokio::test]
+async fn test_fix_all_replaces_whole_match_when_label_is_narrower() {
+  let mut client = create_lsp_framed(LABELED_RULE).await;
+  let file_uri = "file:///Users/codes/ast-grep-vscode/test.ts";
+  let file_content = "console.log('hi')\nconsole.log(1 + 2)\n";
+  send_did_open_framed(&mut client, file_uri, "typescript", file_content).await;
+  let diagnostics = wait_for_diagnostics(&mut client)
+    .await
+    .expect("No diagnostics received");
+  let method_call_id = allocate_method_call_id();
+  let code_action_request = serde_json::json!({
+    "jsonrpc": "2.0",
+    "id": method_call_id,
+    "method": "textDocument/codeAction",
+    "params": {
+      "range": {
+        "start": { "line": 0, "character": 0 },
+        "end": { "line": 1, "character": 20 }
+      },
+      "textDocument": { "uri": file_uri },
+      "context": {
+        "diagnostics": diagnostics,
+        "only": ["source.fixAll"]
+      }
+    }
+  });
+  client.send(code_action_request).await.unwrap();
+  let response = wait_for_response(&mut client, method_call_id)
+    .await
+    .expect("No code action response");
+  let actions = response["result"]
+    .as_array()
+    .expect("Result should be an array");
+  assert_eq!(actions.len(), 1, "Expected 1 code action for fix all");
+  let fixed_text = apply_all_code_actions(file_content, actions);
+  assert_eq!(fixed_text, "alert('hi')\nalert(1 + 2)");
+}
+
 // Custom LSP Codec for Content-Length framed JSON-RPC
 #[derive(Default)]
 pub struct LspCodec;
