@@ -120,7 +120,8 @@ fn test_sg_rule_off() -> Result<()> {
     .assert()
     .success()
     .stdout(contains("on-rule"))
-    .stdout(contains("off-rule").not());
+    .stdout(contains("off-rule").not())
+    .stderr(contains("reportedDiagnosticCount").not());
   drop(dir);
   Ok(())
 }
@@ -323,7 +324,8 @@ fn test_sg_scan_html() -> Result<()> {
     .stdout(contains("on-rule"))
     .stdout(contains("script"))
     .stdout(contains("rule-3").not())
-    .stderr(contains("scannedFileCount=1"));
+    .stderr(contains("scannedFileCount=1"))
+    .stderr(contains("reportedDiagnosticCount=1"));
   Ok(())
 }
 
@@ -457,6 +459,7 @@ fn test_severity_threshold_filters_output_and_rule_tally() -> Result<()> {
     .stdout(contains("info-rule").not())
     .stdout(contains("hint-rule").not())
     .stderr(contains("effectiveRuleCount=2,skippedRuleCount=2"))
+    .stderr(contains("reportedDiagnosticCount=2"))
     .stderr(contains("1 error(s) found in code"));
   Ok(())
 }
@@ -756,6 +759,7 @@ fn test_max_diagnostics_shown_stdin() -> Result<()> {
       "scan",
       "--stdin",
       "--json",
+      "--inspect=summary",
       "--inline-rules",
       MAX_DIAG_RULE,
       "--max-results=2",
@@ -763,6 +767,7 @@ fn test_max_diagnostics_shown_stdin() -> Result<()> {
     .write_stdin(input)
     .assert()
     .success()
+    .stderr(contains("reportedDiagnosticCount=2"))
     .get_output()
     .stdout
     .clone();

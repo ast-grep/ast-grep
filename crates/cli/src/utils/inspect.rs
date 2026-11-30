@@ -1,9 +1,9 @@
 //! See https://github.com/ast-grep/ast-grep/issues/905
-//! The `--tracing` flag helps user to inspect ast-grep's scan process. It has these levels:
-//! - Summary level: show how many files are scanned, how many matches and etc for one CLI run. Included stats
-//!   * number of rules used in this scan and skipped rules (due to severity: off)
-//!   * number file scanned
-//!   * number file matched
+//! The `--inspect` flag shows how ast-grep scans files. It has these levels:
+//! - Summary level: show counts for one CLI run.
+//!   * files scanned and skipped
+//!   * rules used and skipped
+//!   * diagnostics reported by `scan` across all severities, after any result limit
 //! - Entity level: show how a file is scanned
 //!   * reasons if skipped (file too large, does not have fixed string in pattern, no matching rule, etc)
 //!   * number of rules applied
@@ -29,7 +29,7 @@ pub enum Granularity {
   /// Do not show any tracing information
   #[default]
   Nothing = 0,
-  /// Show summary about how many files are scanned and skipped
+  /// Show summary counts for files, rules, and diagnostics where applicable
   Summary = 1,
   /// Show per-file/per-rule tracing information
   Entity = 2,
@@ -77,6 +77,14 @@ impl Granularity {
       level: *self,
       inner: rule_stats,
       output: Mutex::new(w),
+    }
+  }
+
+  pub fn diagnostic_trace(&self) -> DiagnosticTrace {
+    TraceInfo {
+      level: *self,
+      inner: AtomicUsize::new(0),
+      output: Mutex::new(std::io::stderr()),
     }
   }
 }
@@ -262,9 +270,26 @@ pub struct RuleTrace {
   pub skipped_rule_count: usize,
 }
 
+impl<W: Write + Sync> TraceInfo<AtomicUsize, W> {
+  pub fn add_diagnostics(&self, count: usize) {
+    if self.level >= Granularity::Summary {
+      self.inner.fetch_add(count, Ordering::Relaxed);
+    }
+  }
+
+  pub fn print(&self) -> Result<()> {
+    self.print_summary("diagnostic", |w| {
+      let count = self.inner.load(Ordering::Relaxed);
+      write!(w, "reportedDiagnosticCount={count}")?;
+      Ok(())
+    })
+  }
+}
+
 pub type ProjectTrace = TraceInfo<(), Stderr>;
 pub type RunTrace = TraceInfo<FileTrace, Stderr>;
 pub type ScanTrace = TraceInfo<RuleTrace, Stderr>;
+pub type DiagnosticTrace = TraceInfo<AtomicUsize, Stderr>;
 
 #[cfg(test)]
 mod test {

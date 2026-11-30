@@ -19,8 +19,8 @@ use crate::print::{
 };
 use crate::utils::RuleOverwrite;
 use crate::utils::{ContextArgs, InputArgs, OutputArgs, OverwriteArgs, filter_file_rule};
+use crate::utils::{DiagnosticTrace, FileTrace, ScanTrace};
 use crate::utils::{ErrorContext as EC, MaxItemCounter};
-use crate::utils::{FileTrace, ScanTrace};
 use crate::utils::{Items, PathWorker, StdInWorker, Worker};
 
 use std::collections::HashSet;
@@ -147,6 +147,7 @@ struct ScanWithConfig {
   unused_suppression_rule: RuleConfig<SgLang>,
   no_suppress_all_rule: RuleConfig<SgLang>,
   trace: ScanTrace,
+  diagnostic_trace: DiagnosticTrace,
   proj_dir: PathBuf,
   // TODO: remove this
   error_count: AtomicUsize,
@@ -178,6 +179,7 @@ impl ScanWithConfig {
     };
     let trace = arg.output.inspect.scan_trace(rule_trace);
     trace.print_rules(&configs)?;
+    let diagnostic_trace = arg.output.inspect.diagnostic_trace();
     let absolute_proj_dir = proj_dir
       .canonicalize()
       .or_else(|_| std::env::current_dir())?;
@@ -188,6 +190,7 @@ impl ScanWithConfig {
       unused_suppression_rule,
       no_suppress_all_rule,
       trace,
+      diagnostic_trace,
       proj_dir: absolute_proj_dir,
       error_count: AtomicUsize::new(0),
       max_item_counter,
@@ -206,6 +209,7 @@ impl Worker for ScanWithConfig {
     }
     printer.after_print()?;
     self.trace.print()?;
+    self.diagnostic_trace.print()?;
     let error_count = self.error_count.load(Ordering::Acquire);
     if error_count > 0 {
       Err(anyhow::anyhow!(EC::DiagnosticError(error_count)))
@@ -265,6 +269,7 @@ impl PathWorker for ScanWithConfig {
   ) -> Result<Vec<P::Processed>> {
     let items = filter_file_rule(path, &self.configs, &self.trace)?;
     let mut error_count = 0usize;
+    let mut diagnostic_count = 0usize;
     let mut ret = vec![];
     for grep in items {
       let file_content = grep.source();
@@ -302,6 +307,7 @@ impl PathWorker for ScanWithConfig {
           continue;
         }
         let match_count = matches.len();
+        diagnostic_count += match_count;
         if matches!(rule.severity, Severity::Error) {
           error_count = error_count.saturating_add(match_count);
         }
@@ -310,6 +316,7 @@ impl PathWorker for ScanWithConfig {
       }
     }
     self.error_count.fetch_add(error_count, Ordering::AcqRel);
+    self.diagnostic_trace.add_diagnostics(diagnostic_count);
     Ok(ret)
   }
 
@@ -323,6 +330,7 @@ impl PathWorker for ScanWithConfig {
 
 struct ScanStdin {
   rules: Vec<RuleConfig<SgLang>>,
+  diagnostic_trace: DiagnosticTrace,
   // TODO: remove this
   error_count: AtomicUsize,
   max_diagnostics_shown: Option<usize>,
@@ -343,6 +351,7 @@ impl ScanStdin {
     };
     Ok(Self {
       rules,
+      diagnostic_trace: arg.output.inspect.diagnostic_trace(),
       error_count: AtomicUsize::new(0),
       max_diagnostics_shown: arg.max_results.map(usize::from),
     })
@@ -360,6 +369,7 @@ impl Worker for ScanStdin {
       printer.process(item)?;
     }
     printer.after_print()?;
+    self.diagnostic_trace.print()?;
     let error_count = self.error_count.load(Ordering::Acquire);
     if error_count > 0 {
       Err(anyhow::anyhow!(EC::DiagnosticError(error_count)))
@@ -412,6 +422,7 @@ impl StdInWorker for ScanStdin {
       ret.push(processed);
     }
     self.error_count.fetch_add(error_count, Ordering::AcqRel);
+    self.diagnostic_trace.add_diagnostics(diagnostic_count);
     Ok(ret)
   }
 }
