@@ -20,6 +20,7 @@ pub struct InteractivePrinter {
   accept_all: bool,
   from_stdin: bool,
   committed_cnt: usize,
+  reported_fix_count: usize,
   inner: InnerPrinter,
 }
 
@@ -33,6 +34,7 @@ impl InteractivePrinter {
         from_stdin,
         inner,
         committed_cnt: 0,
+        reported_fix_count: 0,
       })
     }
   }
@@ -135,6 +137,10 @@ impl Printer for InteractivePrinter {
       IP::Highlights(h) => self.process_highlights(h),
       IP::Diffs(d) => self.process_diffs(d),
     }
+  }
+
+  fn reported_fix_count(&self) -> usize {
+    self.reported_fix_count
   }
 
   fn after_print(&mut self) -> Result<()> {
@@ -351,6 +357,7 @@ fn print_diff_and_prompt_action(
     return Ok(InteractionChoice::Yes(confirmed));
   }
   utils::run_in_alternate_screen(|| {
+    interactive.reported_fix_count += 1;
     let mut to_confirm = Vec::with_capacity(processed.len());
     let mut display = Vec::with_capacity(processed.len());
     for diff in processed {

@@ -5,7 +5,7 @@ mod interactive_print;
 mod json_print;
 
 use crate::lang::SgLang;
-use ast_grep_config::{Fixer, RuleConfig};
+use ast_grep_config::{Fixer, RuleConfig, Severity};
 use ast_grep_core::{Matcher, NodeMatch as SgNodeMatch, tree_sitter::StrDoc};
 
 use anyhow::Result;
@@ -28,6 +28,11 @@ type NodeMatch<'a> = SgNodeMatch<'a, StrDoc<SgLang>>;
 /// A trait to process nodeMatches to diff/match output
 /// it must be Send + 'static to be shared in worker thread
 pub trait PrintProcessor<Output>: Send + Sync + 'static {
+  /// Return whether this output format emits diagnostics at this severity.
+  fn reports_severity(&self, _severity: &Severity) -> bool {
+    true
+  }
+
   fn print_rule(
     &self,
     matches: Vec<NodeMatch>,
@@ -51,6 +56,11 @@ pub trait Printer {
   fn get_processor(&self) -> Self::Processor;
   /// Runs processed output from processor. This runs multiple times.
   fn process(&mut self, processed: Self::Processed) -> Result<()>;
+
+  /// Number of individual findings shown in an interactive fix prompt.
+  fn reported_fix_count(&self) -> usize {
+    0
+  }
 
   /// Run before all printing. One CLI will run this exactly once.
   #[inline]

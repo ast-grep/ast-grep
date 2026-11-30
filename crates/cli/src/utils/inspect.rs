@@ -3,7 +3,7 @@
 //! - Summary level: show counts for one CLI run.
 //!   * files scanned and skipped
 //!   * rules used and skipped
-//!   * diagnostics reported by `scan` across all severities, after any result limit
+//!   * diagnostics reported by `scan` across all severities, including interactive fix prompts
 //! - Entity level: show how a file is scanned
 //!   * reasons if skipped (file too large, does not have fixed string in pattern, no matching rule, etc)
 //!   * number of rules applied
