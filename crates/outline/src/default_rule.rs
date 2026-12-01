@@ -723,4 +723,73 @@ trait Service {
       ]
     );
   }
+
+  #[test]
+  fn rust_builtin_rules_keep_const_and_static_modifiers() {
+    let combined = rust_combined();
+    let grep = SupportLang::Rust.ast_grep(
+      r#"
+pub const LIMIT: usize = 3;
+pub(crate) const LOCAL: &str = "a=b";
+const PRIVATE: u8 = 1;
+pub(super) static NAME: &str = "x";
+static mut COUNTER: u32 = 0;
+pub static mut SHARED: u32 = 0;
+"#,
+    );
+
+    let items = combined
+      .extract(grep.root())
+      .map(|item| {
+        (
+          item.entry.symbol_type,
+          item.entry.name.to_string(),
+          item.entry.signature.to_string(),
+          item.is_exported,
+        )
+      })
+      .collect::<Vec<_>>();
+
+    assert_eq!(
+      items,
+      vec![
+        (
+          SymbolType::Constant,
+          "LIMIT".to_string(),
+          "pub const LIMIT: usize".to_string(),
+          true
+        ),
+        (
+          SymbolType::Constant,
+          "LOCAL".to_string(),
+          "pub(crate) const LOCAL: &str".to_string(),
+          true
+        ),
+        (
+          SymbolType::Constant,
+          "PRIVATE".to_string(),
+          "const PRIVATE: u8".to_string(),
+          false
+        ),
+        (
+          SymbolType::Variable,
+          "NAME".to_string(),
+          "pub(super) static NAME: &str".to_string(),
+          true
+        ),
+        (
+          SymbolType::Variable,
+          "COUNTER".to_string(),
+          "static mut COUNTER: u32".to_string(),
+          false
+        ),
+        (
+          SymbolType::Variable,
+          "SHARED".to_string(),
+          "pub static mut SHARED: u32".to_string(),
+          true
+        ),
+      ]
+    );
+  }
 }

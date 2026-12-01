@@ -214,45 +214,63 @@ name: '$NAME'
 signature: '$SIG'
 isExported: false
 ---
-id: rust-const-public
-language: Rust
-role: item
-symbolType: constant
-rule:
-  pattern: 'pub const $NAME: $TYPE = $VALUE;'
-name: '$NAME'
-signature: 'pub const $NAME: $TYPE'
-isExported: true
----
 id: rust-const
 language: Rust
 role: item
 symbolType: constant
 rule:
-  pattern: 'const $NAME: $TYPE = $VALUE;'
+  all:
+    - kind: const_item
+    - pattern: $DECL
+    - has:
+        field: name
+        pattern: $NAME
+transform:
+  BODYLESS:
+    replace:
+      source: $DECL
+      replace: '\s*=[\s\S]*$'
+      by: ''
+  SIG:
+    replace:
+      source: $BODYLESS
+      replace: '\n[\s\S]*$'
+      by: ''
 name: '$NAME'
-signature: 'const $NAME: $TYPE'
-isExported: false
----
-id: rust-static-public
-language: Rust
-role: item
-symbolType: variable
-rule:
-  pattern: 'pub static $NAME: $TYPE = $VALUE;'
-name: '$NAME'
-signature: 'pub static $NAME: $TYPE'
-isExported: true
+signature: '$SIG'
+isExported:
+  has:
+    kind: visibility_modifier
+    regex: '^pub'
 ---
 id: rust-static
 language: Rust
 role: item
 symbolType: variable
 rule:
-  pattern: 'static $NAME: $TYPE = $VALUE;'
+  all:
+    - kind: static_item
+    - pattern: $DECL
+    - has:
+        field: name
+        pattern: $NAME
+transform:
+  BODYLESS:
+    replace:
+      source: $DECL
+      replace: '\s*=[\s\S]*$'
+      by: ''
+  SIG:
+    replace:
+      source: $BODYLESS
+      replace: '\n[\s\S]*$'
+      by: ''
 name: '$NAME'
-signature: 'static $NAME: $TYPE'
-isExported: false
+signature: '$SIG'
+isExported:
+  has:
+    kind: visibility_modifier
+    regex: '^pub'
 ---
 id: rust-field
 language: Rust
