@@ -363,6 +363,35 @@ fn test_inspect_skipped_file() -> Result<()> {
 }
 
 #[test]
+fn test_oversized_file_warning() -> Result<()> {
+  let large = "// oversized file\n".repeat(200_001);
+  let dir = create_test_files([
+    ("large.js", large.as_str()),
+    ("small.js", "console.log(1)"),
+    ("empty.js", ""),
+  ])?;
+  let rule = "{id: log, language: js, severity: warning, rule: {pattern: console.log($A)}}";
+  let commands: &[&[&str]] = &[
+    &["run", "-p", "console.log($A)"],
+    &["run", "-p", "console.log($A)", "-l", "js"],
+    &["scan", "--inline-rules", rule],
+  ];
+  for args in commands {
+    let result = Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(*args)
+      .arg("--json=compact")
+      .assert()
+      .success()
+      .stderr("Warning: skipping large.js: File is too large\n");
+    let matches: Vec<serde_json::Value> = serde_json::from_slice(&result.get_output().stdout)?;
+    assert_eq!(matches.len(), 1);
+    assert_eq!(matches[0]["file"], "small.js");
+  }
+  Ok(())
+}
+
+#[test]
 fn test_status_code_fail_with_no_match() -> Result<()> {
   let dir = create_test_files([("a.js", "alert(1)")])?;
   Command::new(cargo_bin!())

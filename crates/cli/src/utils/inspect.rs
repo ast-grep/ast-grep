@@ -153,6 +153,11 @@ impl<T, W: Write + Sync> TraceInfo<T, W> {
   }
 
   pub fn print_skip(&self, path: &Path, err: &anyhow::Error) -> Result<()> {
+    if self.level < Granularity::Entity && err.is::<FileTooLarge>() {
+      let mut w = self.output.lock().expect("lock should not be poisoned");
+      writeln!(w, "Warning: skipping {}: {err}", path.display())?;
+      return Ok(());
+    }
     self.print_entity("file", path.display(), |w| {
       write!(w, "skipped={}", skip_reason(err))?;
       Ok(())
@@ -329,6 +334,26 @@ sg: summary|rule: effectiveRuleCount=10,skippedRuleCount=2
     assert_eq!(run_trace.level, Granularity::Nothing);
     assert!(run_trace.print().is_ok());
     assert!(ret.is_empty());
+  }
+
+  #[test]
+  fn test_oversized_file_skip() -> Result<()> {
+    let warning = "Warning: skipping large.js: File is too large\n";
+    for (level, expected) in [
+      (Granularity::Nothing, warning),
+      (Granularity::Summary, warning),
+      (
+        Granularity::Entity,
+        "sg: entity|file|large.js: skipped=fileTooLarge\n",
+      ),
+    ] {
+      let mut output = Vec::new();
+      level
+        .run_trace_impl(&mut output)
+        .print_skip(Path::new("large.js"), &FileTooLarge.into())?;
+      assert_eq!(output, expected.as_bytes());
+    }
+    Ok(())
   }
 
   #[test]
