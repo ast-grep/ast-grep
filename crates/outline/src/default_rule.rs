@@ -433,6 +433,50 @@ impl<T: Future> CoreStage<T> {
   }
 
   #[test]
+  fn rust_builtin_rules_extract_type_aliases() {
+    let combined = rust_combined();
+    let grep = SupportLang::Rust.ast_grep(
+      r#"
+pub type Result<T> = std::result::Result<T, Error>;
+type Inner = u8;
+pub(crate) type Map<K, V>
+where
+  K: Eq,
+= HashMap<K, V>;
+
+impl Parse for Config {
+  type Output = u8;
+}
+"#,
+    );
+
+    let items = combined.extract(grep.root()).collect::<Vec<_>>();
+    let aliases = items
+      .iter()
+      .filter(|item| item.entry.symbol_type == SymbolType::TypeParameter)
+      .map(|item| {
+        (
+          item.entry.name.as_ref(),
+          item.entry.signature.as_ref(),
+          item.is_exported,
+        )
+      })
+      .collect::<Vec<_>>();
+    assert_eq!(
+      aliases,
+      vec![
+        (
+          "Result",
+          "pub type Result<T> = std::result::Result<T, Error>",
+          true
+        ),
+        ("Inner", "type Inner = u8", false),
+        ("Map", "pub(crate) type Map<K, V>", true),
+      ]
+    );
+  }
+
+  #[test]
   fn rust_builtin_rules_extract_async_functions_and_methods() {
     let combined = rust_combined();
     let grep = SupportLang::Rust.ast_grep(

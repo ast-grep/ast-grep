@@ -134,6 +134,30 @@ isExported:
     kind: visibility_modifier
     regex: '^pub'
 ---
+id: rust-type
+language: Rust
+role: item
+symbolType: typeParameter
+rule:
+  all:
+    - kind: type_item
+    - pattern: $DECL
+    - has:
+        field: name
+        pattern: $NAME
+transform:
+  SIG:
+    replace:
+      source: $DECL
+      replace: ';\s*$|\n[\s\S]*$'
+      by: ''
+name: '$NAME'
+signature: '$SIG'
+isExported:
+  has:
+    kind: visibility_modifier
+    regex: '^pub'
+---
 id: rust-trait
 language: Rust
 role: item
