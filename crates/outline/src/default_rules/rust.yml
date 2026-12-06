@@ -139,14 +139,13 @@ language: Rust
 role: item
 symbolType: typeParameter
 rule:
-  all:
-    - kind: type_item
-    - pattern: $DECL
-    - has:
-        field: name
-        pattern: $NAME
-    - inside:
-        kind: source_file
+  kind: type_item
+  pattern: $DECL
+  has:
+    field: name
+    pattern: $NAME
+  inside:
+    kind: source_file
 transform:
   SIG:
     replace:
@@ -403,24 +402,18 @@ role: member
 parentRuleIds: [rust-mod]
 symbolType: typeParameter
 rule:
-  all:
-    - kind: type_item
-    - pattern: $DECL
-    - has:
-        field: name
-        pattern: $NAME
-    - not:
-        inside:
-          kind: impl_item
-          stopBy: end
-    - not:
-        inside:
-          kind: trait_item
-          stopBy: end
-    - not:
-        inside:
-          kind: block
-          stopBy: end
+  kind: type_item
+  pattern: $DECL
+  has:
+    field: name
+    pattern: $NAME
+  not:
+    inside:
+      any:
+        - kind: impl_item
+        - kind: trait_item
+        - kind: block
+      stopBy: end
 transform:
   SIG:
     replace:
