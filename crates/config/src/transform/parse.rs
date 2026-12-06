@@ -55,7 +55,8 @@ fn decompose_str(input: &str) -> Result<DecomposedTransString<'_>, ParseTransErr
   let input = input.trim();
   let (func, rest) = input.split_once('(').ok_or_else(error)?;
   let func = func.trim();
-  let rest = rest.trim_end_matches(')');
+  // only strip the closing paren of the call, an argument may end with `)` too
+  let rest = rest.strip_suffix(')').unwrap_or(rest);
   let (source, rest) = rest.split_once(',').ok_or_else(error)?;
   let source = source.trim();
   let args = decompose_args(rest.trim()).ok_or_else(error)?;
@@ -245,6 +246,22 @@ mod test {
     assert_eq!(substring.source, "$A");
     assert_eq!(substring.start_char, Some(1));
     assert_eq!(substring.end_char, Some(2));
+  }
+
+  #[test]
+  fn test_trailing_paren_in_last_arg() {
+    let replace = |s: &str| match Trans::from_str(s).expect("should parse") {
+      Trans::Replace(r) => (r.replace.as_str().to_string(), r.by),
+      _ => panic!("Expected Replace transformation"),
+    };
+    let (_, by) = replace("replace($A, replace=.+, by=foo())");
+    assert_eq!(by, "foo()");
+    let (_, by) = replace("replace($A, replace=^(.*)$, by=wrap($1))");
+    assert_eq!(by, "wrap($1)");
+    let (regex, _) = replace("replace($A, by=x, replace=(\\w+))");
+    assert_eq!(regex, "(\\w+)");
+    // only one closing paren belongs to the call
+    assert!(Trans::from_str("substring($A, startChar=1))").is_err());
   }
 
   #[test]
