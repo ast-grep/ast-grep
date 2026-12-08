@@ -292,7 +292,7 @@ pub(crate) fn match_bound_rule<'tree, D: Doc>(
   env: &mut Cow<MetaVarEnv<'tree, D>>,
 ) -> Option<Node<'tree, D>> {
   let (rule, parent) = lookup_bound_rule(name)?;
-  with_current_arg_export_env(|export_env: Option<&mut MetaVarEnv<'tree, D>>| {
+  with_popped_arg_export_env(|export_env: Option<&mut MetaVarEnv<'tree, D>>| {
     if let Some(export_env) = export_env {
       let exported_vars: HashSet<String> =
         rule.defined_vars().into_iter().map(String::from).collect();
@@ -404,10 +404,24 @@ fn with_arg_export_env<'tree, D: Doc, T>(
   f()
 }
 
-fn with_current_arg_export_env<'tree, D: Doc, T>(
+/// Runs `f` with the innermost export env taken off the stack.
+///
+/// A bound argument rule was written by the caller, so any parameter it forwards
+/// must export to the caller's env, in step with the parent binding frame. This
+/// also keeps the `&mut` handed to `f` unique while nested rules are matching.
+fn with_popped_arg_export_env<'tree, D: Doc, T>(
   f: impl FnOnce(Option<&mut MetaVarEnv<'tree, D>>) -> T,
 ) -> T {
-  let ptr = ARG_RULE_EXPORT_ENV.with(|stack| stack.borrow().last().copied());
+  struct RestoreGuard(Option<*mut ()>);
+  impl Drop for RestoreGuard {
+    fn drop(&mut self) {
+      if let Some(ptr) = self.0 {
+        ARG_RULE_EXPORT_ENV.with(|stack| stack.borrow_mut().push(ptr));
+      }
+    }
+  }
+  let ptr = ARG_RULE_EXPORT_ENV.with(|stack| stack.borrow_mut().pop());
+  let _guard = RestoreGuard(ptr);
   let env = ptr.map(|ptr| {
     // SAFETY: pointers are only pushed by `with_arg_export_env` for the duration
     // of the matching call on the same thread and with the same `D`/`'tree`.

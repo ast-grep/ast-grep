@@ -682,6 +682,43 @@ rule:
   }
 
   #[test]
+  fn test_forwarded_param_exports_to_caller() {
+    let matcher = get_matcher_with_globals(
+      r"
+rule:
+  all:
+    - matches:
+        outer:
+          X:
+            pattern: f($A, $_)
+    - pattern: f($_, $A)
+",
+      r"
+- id: outer
+  arguments: [X]
+  language: Tsx
+  rule:
+    matches:
+      inner:
+        Y:
+          matches: X
+- id: inner
+  arguments: [Y]
+  language: Tsx
+  rule:
+    matches: Y
+",
+    )
+    .expect("should parse");
+    let grep = TypeScript::Tsx.ast_grep("f(1, 2)");
+    assert!(grep.root().find(&matcher).is_none());
+    let grep = TypeScript::Tsx.ast_grep("f(1, 1)");
+    let found = grep.root().find(&matcher).expect("should match");
+    let a = found.get_env().get_match("A").expect("should export $A");
+    assert_eq!(a.text(), "1");
+  }
+
+  #[test]
   fn test_rule_with_constraints() {
     let mut constraints = HashMap::new();
     constraints.insert(
