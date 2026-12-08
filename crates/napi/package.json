@@ -55,7 +55,7 @@
   },
   "devDependencies": {
     "@ast-grep/napi": "0.51.3",
-    "@napi-rs/cli": "3.11.1",
+    "@napi-rs/cli": "3.12.0",
     "@types/node": "^26.0.0",
     "oxlint": "1.97.0",
     "ava": "7.0.0",
