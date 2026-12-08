@@ -362,10 +362,10 @@
     semver "^7.5.3"
     tar "^7.4.0"
 
-"@napi-rs/cli@3.11.1":
-  version "3.11.1"
-  resolved "https://registry.yarnpkg.com/@napi-rs/cli/-/cli-3.11.1.tgz#7ecea2530c3c3b741b5c4d135a08eef70d15161e"
-  integrity sha512-OGgD7qK01x5/YXHvOadEhgIsCHxw87WMnE7cPMvHAgStsCZJS+hVOu8KtWXj+vBeVwH/Ufi0S1jUD+Djqn3r+w==
+"@napi-rs/cli@3.12.0":
+  version "3.12.0"
+  resolved "https://registry.yarnpkg.com/@napi-rs/cli/-/cli-3.12.0.tgz#da70acbf66fbe3a04d2c040cd796f7b57bcdccbc"
+  integrity sha512-fKOx73TrrP8WSG7P83Jlij+G2eL6QmSSYFU7sOz0OUFqpT/Nh8et4e1C8deuhnvH6UeqUcD9AJBSTfXFV/D+Ng==
   dependencies:
     "@inquirer/prompts" "^8.7.5"
     "@napi-rs/cross-toolchain" "^1.0.5"
