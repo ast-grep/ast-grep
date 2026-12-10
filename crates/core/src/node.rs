@@ -273,6 +273,15 @@ impl<'r, D: Doc> Node<'r, D> {
     })
   }
 
+  /// Returns all children of `self` in the field `field_id`.
+  /// Unlike `child_by_field_id`, it also yields the later children of a repeated field.
+  pub fn children_by_field_id(&self, field_id: u16) -> impl Iterator<Item = Node<'r, D>> + '_ {
+    self.inner.field_children(Some(field_id)).map(|inner| Node {
+      inner,
+      root: self.root,
+    })
+  }
+
   /// Returns all ancestors nodes of `self`.
   /// Using cursor is overkill here because adjust cursor is too expensive.
   pub fn ancestors(&self) -> impl Iterator<Item = Node<'r, D>> + '_ {

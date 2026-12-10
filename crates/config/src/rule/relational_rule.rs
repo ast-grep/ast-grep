@@ -95,12 +95,14 @@ impl Matcher for Inside {
       let finder = move |nd: Node<'tree, D>| {
         let expect_id = last_id;
         last_id = nd.node_id();
-        let n = nd.child_by_field_id(field)?;
-        if n.node_id() != expect_id {
-          None
-        } else {
-          self.outer.match_node_with_env(nd, env)
+        // a repeated field has several children, the node can be any of them
+        if !nd
+          .children_by_field_id(field)
+          .any(|n| n.node_id() == expect_id)
+        {
+          return None;
         }
+        self.outer.match_node_with_env(nd, env)
       };
       self.stop_by.find(parent, ancestors, finder)
     } else {
@@ -163,24 +165,26 @@ impl Matcher for Has {
     env: &mut Cow<MetaVarEnv<'tree, D>>,
   ) -> Option<Node<'tree, D>> {
     if let Some(field) = self.field {
-      let nd = node.child_by_field_id(field)?;
-      return match &self.stop_by {
-        StopBy::Neighbor => self.inner.match_node_with_env(nd, env),
-        StopBy::End => nd
-          .dfs()
-          .find_map(|n| self.inner.match_node_with_env(n, env)),
-        StopBy::Rule(matcher) => {
-          // TODO: use Pre traversal to reduce stack allocation
-          self.inner.match_node_with_env(nd.clone(), env).or_else(|| {
-            if nd.matches(matcher) {
-              None
-            } else {
-              nd.children()
-                .find_map(|n| self.inner.match_node_with_env(n, env))
-            }
-          })
-        }
-      };
+      // a repeated field has several children, check all of them
+      return node
+        .children_by_field_id(field)
+        .find_map(|nd| match &self.stop_by {
+          StopBy::Neighbor => self.inner.match_node_with_env(nd, env),
+          StopBy::End => nd
+            .dfs()
+            .find_map(|n| self.inner.match_node_with_env(n, env)),
+          StopBy::Rule(matcher) => {
+            // TODO: use Pre traversal to reduce stack allocation
+            self.inner.match_node_with_env(nd.clone(), env).or_else(|| {
+              if nd.matches(matcher) {
+                None
+              } else {
+                nd.children()
+                  .find_map(|n| self.inner.match_node_with_env(n, env))
+              }
+            })
+          }
+        });
     }
     match &self.stop_by {
       StopBy::Neighbor => node
@@ -312,7 +316,7 @@ mod test {
   use super::*;
   use crate::test::TypeScript as TS;
   use ast_grep_core::Pattern;
-  use ast_grep_core::matcher::KindMatcher;
+  use ast_grep_core::matcher::{KindMatcher, RegexMatcher};
   use ast_grep_core::ops as o;
   use ast_grep_core::{Language, tree_sitter::LanguageExt};
 
@@ -729,6 +733,70 @@ mod test {
     ]);
     test_found(&["for (;a = 1;) {}"], &rule);
     test_not_found(&["for (;; a = 1) {}", "for (;;) { a = 1}"], &rule);
+  }
+
+  #[test]
+  fn test_inside_repeated_field() {
+    // `attribute` is a repeated field: every JSX attribute is in it, not only the first one
+    let inside = Inside {
+      stop_by: StopBy::Neighbor,
+      outer: Rule::Kind(KindMatcher::new("jsx_self_closing_element", TS::Tsx)),
+      field: TS::Tsx.field_to_id("attribute"),
+    };
+    let rule = o::All::new(vec![
+      Rule::Kind(KindMatcher::new("jsx_attribute", TS::Tsx)),
+      Rule::Regex(RegexMatcher::try_new("^b=").unwrap()),
+      Rule::Inside(Box::new(inside)),
+    ]);
+    test_found(
+      &[
+        "<A b={2} />",
+        "<A a={1} b={2} />",
+        "<A a={1} c={3} b={2} />",
+      ],
+      &rule,
+    );
+    test_not_found(&["<A a={1} />", "<A a={1} c={3} />"], &rule);
+  }
+
+  #[test]
+  fn test_has_repeated_field() {
+    let has = Has {
+      stop_by: StopBy::Neighbor,
+      inner: Rule::All(o::All::new(vec![
+        Rule::Kind(KindMatcher::new("jsx_attribute", TS::Tsx)),
+        Rule::Regex(RegexMatcher::try_new("^b=").unwrap()),
+      ])),
+      field: TS::Tsx.field_to_id("attribute"),
+    };
+    let rule = o::All::new(vec![
+      Rule::Kind(KindMatcher::new("jsx_self_closing_element", TS::Tsx)),
+      Rule::Has(Box::new(has)),
+    ]);
+    test_found(
+      &[
+        "<A b={2} />",
+        "<A a={1} b={2} />",
+        "<A a={1} c={3} b={2} />",
+      ],
+      &rule,
+    );
+    test_not_found(&["<A a={1} />", "<A a={1} c={3} />"], &rule);
+  }
+
+  #[test]
+  fn test_has_repeated_field_stop_by_end() {
+    let has = Has {
+      stop_by: StopBy::End,
+      inner: Rule::Pattern(Pattern::new("2", TS::Tsx)),
+      field: TS::Tsx.field_to_id("attribute"),
+    };
+    let rule = o::All::new(vec![
+      Rule::Kind(KindMatcher::new("jsx_self_closing_element", TS::Tsx)),
+      Rule::Has(Box::new(has)),
+    ]);
+    test_found(&["<A b={2} />", "<A a={1} b={2} />"], &rule);
+    test_not_found(&["<A a={1} b={3} />"], &rule);
   }
 
   #[test]
