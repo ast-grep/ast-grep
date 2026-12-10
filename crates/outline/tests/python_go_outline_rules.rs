@@ -126,6 +126,29 @@ from collections import *
 }
 
 #[test]
+fn python_rules_extract_every_plain_import() {
+  common::assert_outline_signature_snapshot(
+    SupportLang::Python,
+    PYTHON_RULES,
+    r#"
+from __future__ import annotations
+import functools
+import os, sys
+import numpy as np
+import os.path as osp, json
+"#,
+    r#"
+- Module import private functools | import functools
+- Module import private os | import os
+- Module import private sys | import sys
+- Module import private numpy | import numpy as np
+- Module import private os.path | import os.path as osp
+- Module import private json | import json
+"#,
+  );
+}
+
+#[test]
 fn go_rules_extract_imports_funcs_methods_types_consts_and_vars() {
   common::assert_outline_snapshot(
     SupportLang::Go,
