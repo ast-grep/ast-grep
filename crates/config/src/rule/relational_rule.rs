@@ -156,6 +156,26 @@ impl Has {
     self.inner.verify_util()?;
     self.stop_by.verify_util()
   }
+
+  fn match_subtree_until<'tree, D: Doc>(
+    &self,
+    node: Node<'tree, D>,
+    stop: &Rule,
+    env: &mut Cow<MetaVarEnv<'tree, D>>,
+  ) -> Option<Node<'tree, D>> {
+    // Match the stop node itself, but do not descend into its children.
+    if let Some(matched) = self.inner.match_node_with_env(node.clone(), env) {
+      return Some(matched);
+    }
+    if node.matches(stop) {
+      return None;
+    }
+    // The field restriction only selects the initial children.
+    // TODO: use Pre traversal to reduce stack allocation
+    node
+      .children()
+      .find_map(|n| self.match_subtree_until(n, stop, env))
+  }
 }
 
 impl Matcher for Has {
@@ -173,17 +193,7 @@ impl Matcher for Has {
           StopBy::End => nd
             .dfs()
             .find_map(|n| self.inner.match_node_with_env(n, env)),
-          StopBy::Rule(matcher) => {
-            // TODO: use Pre traversal to reduce stack allocation
-            self.inner.match_node_with_env(nd.clone(), env).or_else(|| {
-              if nd.matches(matcher) {
-                None
-              } else {
-                nd.children()
-                  .find_map(|n| self.inner.match_node_with_env(n, env))
-              }
-            })
-          }
+          StopBy::Rule(matcher) => self.match_subtree_until(nd, matcher, env),
         });
     }
     match &self.stop_by {
@@ -194,18 +204,9 @@ impl Matcher for Has {
         .dfs()
         .skip(1)
         .find_map(|n| self.inner.match_node_with_env(n, env)),
-      StopBy::Rule(matcher) => {
-        // TODO: use Pre traversal to reduce stack allocation
-        node.children().find_map(|n| {
-          self.inner.match_node_with_env(n.clone(), env).or_else(|| {
-            if n.matches(matcher) {
-              None
-            } else {
-              self.match_node_with_env(n, env)
-            }
-          })
-        })
-      }
+      StopBy::Rule(matcher) => node
+        .children()
+        .find_map(|n| self.match_subtree_until(n, matcher, env)),
     }
   }
 }
@@ -797,6 +798,86 @@ mod test {
     ]);
     test_found(&["<A b={2} />", "<A a={1} b={2} />"], &rule);
     test_not_found(&["<A a={1} b={3} />"], &rule);
+  }
+
+  #[test]
+  fn test_has_field_until_finds_descendants() {
+    let has = Has {
+      stop_by: StopBy::Rule(Rule::Kind(KindMatcher::new(
+        "function_declaration",
+        TS::Tsx,
+      ))),
+      inner: Rule::Pattern(Pattern::new("2", TS::Tsx)),
+      field: TS::Tsx.field_to_id("attribute"),
+    };
+    let rule = o::All::new(vec![
+      Rule::Kind(KindMatcher::new("jsx_self_closing_element", TS::Tsx)),
+      Rule::Has(Box::new(has)),
+    ]);
+    test_found(
+      &[
+        "<A b={2} />",
+        "<A a={1} b={2} />",
+        "<A a={1} b={foo({value: 2})} />",
+      ],
+      &rule,
+    );
+    test_not_found(&["<A />", "<A a={1} b={3} />"], &rule);
+  }
+
+  #[test]
+  fn test_has_field_until_is_inclusive() {
+    for kind in ["jsx_attribute", "jsx_expression", "number"] {
+      let has = Has {
+        stop_by: StopBy::Rule(Rule::Kind(KindMatcher::new(kind, TS::Tsx))),
+        inner: Rule::Kind(KindMatcher::new(kind, TS::Tsx)),
+        field: TS::Tsx.field_to_id("attribute"),
+      };
+      let rule = o::All::new(vec![
+        Rule::Kind(KindMatcher::new("jsx_self_closing_element", TS::Tsx)),
+        Rule::Has(Box::new(has)),
+      ]);
+      test_found(&["<A b={2} />"], &rule);
+      test_not_found(&["<A />"], &rule);
+    }
+  }
+
+  #[test]
+  fn test_has_field_until_prunes_and_resumes() {
+    let has = Has {
+      stop_by: StopBy::Rule(Rule::Kind(KindMatcher::new(
+        "function_declaration",
+        TS::Tsx,
+      ))),
+      inner: Rule::Pattern(Pattern::new("target($ARG)", TS::Tsx)),
+      field: TS::Tsx.field_to_id("body"),
+    };
+    let rule = make_rule("function test($$$) { $$$ }", Rule::Has(Box::new(has)));
+    let grep = TS::Tsx
+      .ast_grep("function test() { function inner() { target(0); } if (ok) { target(1); } }");
+    let matched = grep
+      .root()
+      .find(&rule)
+      .expect("match after a stopped subtree");
+    assert_eq!(matched.get_env().get_match("ARG").unwrap().text(), "1");
+    test_not_found(
+      &[
+        "function test() { function inner() { target(0); } }",
+        "function test(arg = target(0)) {}",
+      ],
+      &rule,
+    );
+
+    let has = Has {
+      stop_by: StopBy::Rule(Rule::Kind(KindMatcher::new("jsx_expression", TS::Tsx))),
+      inner: Rule::Pattern(Pattern::new("2", TS::Tsx)),
+      field: TS::Tsx.field_to_id("attribute"),
+    };
+    let rule = o::All::new(vec![
+      Rule::Kind(KindMatcher::new("jsx_self_closing_element", TS::Tsx)),
+      Rule::Has(Box::new(has)),
+    ]);
+    test_not_found(&["<A b={2} />", "<A a={1} b={2} />"], &rule);
   }
 
   #[test]
