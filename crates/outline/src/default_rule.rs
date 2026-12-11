@@ -725,6 +725,42 @@ trait Service {
   }
 
   #[test]
+  fn rust_builtin_rules_preserve_equals_in_const_and_static_types() {
+    let combined = rust_combined();
+    for (source, signature) in [
+      (
+        "pub const CURSOR: Option<&dyn Iterator<Item = u8>> = None;",
+        "pub const CURSOR: Option<&dyn Iterator<Item = u8>>",
+      ),
+      (
+        "pub static SHARED: Option<&(dyn Iterator<Item = u8> + Sync)> = None;",
+        "pub static SHARED: Option<&(dyn Iterator<Item = u8> + Sync)>",
+      ),
+      (
+        "static mut CURSOR: Option<&dyn Iterator<Item = u8>> = None;",
+        "static mut CURSOR: Option<&dyn Iterator<Item = u8>>",
+      ),
+      (
+        "pub(crate) const SAME: [u8; (1 == 1) as usize] = [0];",
+        "pub(crate) const SAME: [u8; (1 == 1) as usize]",
+      ),
+      (
+        "const BUFFER: [u8; { let size = 1; size }] = [0];",
+        "const BUFFER: [u8; { let size = 1; size }]",
+      ),
+      (
+        "static BUFFER: [u8; { let size = 1; size }] = [0];",
+        "static BUFFER: [u8; { let size = 1; size }]",
+      ),
+    ] {
+      let grep = SupportLang::Rust.ast_grep(source);
+      let items = combined.extract(grep.root()).collect::<Vec<_>>();
+      assert_eq!(items.len(), 1, "{source}");
+      assert_eq!(items[0].entry.signature, signature, "{source}");
+    }
+  }
+
+  #[test]
   fn rust_builtin_rules_keep_const_and_static_modifiers() {
     let combined = rust_combined();
     let grep = SupportLang::Rust.ast_grep(

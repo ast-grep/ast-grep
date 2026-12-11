@@ -227,15 +227,25 @@ rule:
         pattern: $NAME
 transform:
   BODYLESS:
-    replace:
+    rewrite:
       source: $DECL
-      replace: '\s*=[\s\S]*$'
-      by: ''
+      rewriters: [remove-initializer]
   SIG:
     replace:
       source: $BODYLESS
-      replace: '\n[\s\S]*$'
+      replace: '\s+$|\n[\s\S]*$'
       by: ''
+rewriters:
+  - id: remove-initializer
+    rule:
+      regex: '^=$'
+      inside:
+        kind: const_item
+    fix:
+      template: ''
+      expandEnd:
+        regex: '^;$'
+        stopBy: end
 name: '$NAME'
 signature: '$SIG'
 isExported:
@@ -256,15 +266,25 @@ rule:
         pattern: $NAME
 transform:
   BODYLESS:
-    replace:
+    rewrite:
       source: $DECL
-      replace: '\s*=[\s\S]*$'
-      by: ''
+      rewriters: [remove-initializer]
   SIG:
     replace:
       source: $BODYLESS
-      replace: '\n[\s\S]*$'
+      replace: '\s+$|\n[\s\S]*$'
       by: ''
+rewriters:
+  - id: remove-initializer
+    rule:
+      regex: '^=$'
+      inside:
+        kind: static_item
+    fix:
+      template: ''
+      expandEnd:
+        regex: '^;$'
+        stopBy: end
 name: '$NAME'
 signature: '$SIG'
 isExported:
