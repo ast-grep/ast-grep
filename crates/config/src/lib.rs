@@ -52,9 +52,11 @@ pub fn from_str<'de, T: Deserialize<'de>>(s: &'de str) -> Result<T, YamlError> {
 pub fn from_multiple<'de, T: Deserialize<'de>>(s: &'de str) -> Result<Vec<T>, YamlError> {
   let mut options = yaml_options();
   if let Some(budget) = &mut options.budget {
-    // Rule and test files can contain arbitrarily many documents. Keep the
-    // other parser resource limits while avoiding the default 1,024-document cap.
+    // Rule and test files can contain arbitrarily many documents. Node and event
+    // counts span the whole stream, so lift them too and keep the other limits.
     budget.max_documents = usize::MAX;
+    budget.max_nodes = usize::MAX;
+    budget.max_events = usize::MAX;
   }
   serde_saphyr::from_multiple_with_options(s, options)
 }
@@ -144,6 +146,15 @@ mod test {
     let docs: Vec<String> = from_multiple(&yaml).unwrap();
     assert_eq!(docs.len(), 1025);
     assert!(docs.iter().all(|doc| doc == "Y"));
+  }
+
+  #[test]
+  fn test_yaml_document_stream_over_node_and_event_budget() {
+    let yaml = std::iter::repeat_n("Y", 350_000)
+      .collect::<Vec<_>>()
+      .join("\n---\n");
+    let docs: Vec<&str> = from_multiple(&yaml).unwrap();
+    assert_eq!(docs.len(), 350_000);
   }
 
   #[derive(Clone, Deserialize, serde::Serialize, PartialEq, Eq)]
