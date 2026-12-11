@@ -150,7 +150,7 @@ fn write_merged_to_disk(
   for (id, snaps) in merged {
     let path = &path_map[&id];
     if !path.exists() {
-      std::fs::create_dir(path)?;
+      std::fs::create_dir_all(path)?;
     }
     let file = path.join(format!("{id}-snapshot.yml"));
     std::fs::write(file, to_string(&snaps)?)?;
