@@ -331,3 +331,85 @@ type (
 "#,
   );
 }
+
+#[test]
+fn go_rules_extract_every_name_of_a_multi_name_spec() {
+  common::assert_outline_signature_snapshot(
+    SupportLang::Go,
+    GO_RULES,
+    r#"
+package p
+
+const A = 1
+const B, C = 2, 3
+const (
+    D = iota
+    E, F
+)
+var x int
+var y, z = 1, 2
+var (
+    u, v string
+)
+
+type Point struct {
+    X, Y float64
+    w, H int
+    Z int
+}
+"#,
+    r#"
+- Constant item exported A | A = 1
+- Constant item exported B | B
+- Constant item exported C | C
+- Constant item exported D | D = iota
+- Constant item exported E | E
+- Constant item exported F | F
+- Variable item exported x | x int
+- Variable item exported y | y
+- Variable item exported z | z
+- Variable item exported u | u
+- Variable item exported v | v
+- Struct item exported Point | type Point struct {
+  - Field public X | X
+  - Field public Y | Y
+  - Field private w | w
+  - Field public H | H
+  - Field public Z | Z int
+"#,
+  );
+}
+
+#[test]
+fn go_rules_skip_names_nested_in_multi_name_specs() {
+  common::assert_outline_snapshot(
+    SupportLang::Go,
+    GO_RULES,
+    r#"
+package p
+
+var a, b = func() int {
+    var c, d int
+    const k = 1
+    type T struct{ F int }
+    type I interface{ M() }
+    type N int
+    return 0
+}(), 0
+
+type S struct {
+    X, Y struct {
+        Inner int
+        P, Q int
+    }
+}
+"#,
+    r#"
+- Variable item exported a
+- Variable item exported b
+- Struct item exported S
+  - Field public X
+  - Field public Y
+"#,
+  );
+}
