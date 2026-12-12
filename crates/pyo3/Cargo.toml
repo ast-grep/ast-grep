@@ -17,16 +17,26 @@ name = "ast_grep_py"
 crate-type = ["cdylib"]
 
 [dependencies]
-ast-grep-core.workspace = true
-ast-grep-config.workspace = true
-ast-grep-language.workspace = true
-ast-grep-dynamic.workspace = true
-anyhow.workspace = true
+ast-grep-core = { workspace = true, optional = true }
+ast-grep-config = { workspace = true, optional = true }
+ast-grep-language = { workspace = true, optional = true }
+ast-grep-dynamic = { workspace = true, optional = true }
+anyhow = { workspace = true, optional = true }
 pyo3 = { version = "0.30.0", optional = true, features = ["anyhow", "py-clone"] }
 pythonize = { version = "0.30.0", optional = true }
-serde.workspace = true
+serde = { workspace = true, optional = true }
 
 # uncomment default features when developing pyo3
 [features]
 # default = ["python"]
-python = ["pythonize", "pyo3", "pyo3/extension-module"]
+python = [
+  "dep:ast-grep-core",
+  "dep:ast-grep-config",
+  "dep:ast-grep-language",
+  "dep:ast-grep-dynamic",
+  "dep:anyhow",
+  "dep:serde",
+  "pythonize",
+  "pyo3",
+  "pyo3/extension-module",
+]
