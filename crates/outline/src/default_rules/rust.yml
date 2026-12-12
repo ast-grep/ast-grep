@@ -219,12 +219,11 @@ language: Rust
 role: item
 symbolType: constant
 rule:
-  all:
-    - kind: const_item
-    - pattern: $DECL
-    - has:
-        field: name
-        pattern: $NAME
+  kind: const_item
+  pattern: $DECL
+  has:
+    field: name
+    pattern: $NAME
 transform:
   BODYLESS:
     rewrite:
@@ -258,12 +257,11 @@ language: Rust
 role: item
 symbolType: variable
 rule:
-  all:
-    - kind: static_item
-    - pattern: $DECL
-    - has:
-        field: name
-        pattern: $NAME
+  kind: static_item
+  pattern: $DECL
+  has:
+    field: name
+    pattern: $NAME
 transform:
   BODYLESS:
     rewrite:
