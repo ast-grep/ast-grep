@@ -198,13 +198,21 @@ impl<D: Doc> MetaVarEnv<'_, D> {
   where
     F: FnMut(&mut Node<'_, D>),
   {
-    for n in self.single_matched.values_mut() {
-      f(n)
-    }
-    for ns in self.multi_matched.values_mut() {
-      for n in ns {
+    let mut env = self;
+    loop {
+      for n in env.single_matched.values_mut() {
         f(n)
       }
+      for ns in env.multi_matched.values_mut() {
+        for n in ns {
+          f(n)
+        }
+      }
+      let Some(args) = &mut env.argument_env else {
+        break;
+      };
+      // Other matches sharing this scope may be readopted independently.
+      env = Arc::make_mut(args);
     }
   }
 }
