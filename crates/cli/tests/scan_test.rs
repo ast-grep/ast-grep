@@ -120,7 +120,8 @@ fn test_sg_rule_off() -> Result<()> {
     .assert()
     .success()
     .stdout(contains("on-rule"))
-    .stdout(contains("off-rule").not());
+    .stdout(contains("off-rule").not())
+    .stderr(contains("reportedDiagnosticCount").not());
   drop(dir);
   Ok(())
 }
@@ -158,6 +159,7 @@ fn test_sg_scan_update_all_reports_unfixable_rules() -> Result<()> {
     .args([
       "scan",
       "--update-all",
+      "--inspect=summary",
       "--color",
       "never",
       "--report-style",
@@ -167,9 +169,76 @@ fn test_sg_scan_update_all_reports_unfixable_rules() -> Result<()> {
     .success()
     .stdout(contains("no-console"))
     .stdout(contains("no-var").not())
+    .stderr(contains("reportedDiagnosticCount=1"))
     .stderr(contains("Applied 1 changes"));
   let updated = std::fs::read_to_string(dir.path().join("test.js"))?;
   assert_eq!(updated, "let x = 1;\nconsole.log(x);\n");
+  Ok(())
+}
+
+#[test]
+fn test_scan_summary_counts_fix_diagnostics_in_json() -> Result<()> {
+  let dir = create_test_files([("rule.yml", FIXABLE_JS_RULE), ("test.js", "var x = 1;")])?;
+  let result = Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args([
+      "scan",
+      "--rule",
+      "rule.yml",
+      "--update-all",
+      "--json=compact",
+      "--inspect=summary",
+    ])
+    .assert()
+    .success()
+    .stderr(contains("reportedDiagnosticCount=1"));
+  let output: Value = from_slice(&result.get_output().stdout)?;
+  assert_eq!(output.as_array().unwrap().len(), 1);
+  Ok(())
+}
+
+#[test]
+fn test_scan_summary_counts_github_annotations() -> Result<()> {
+  let hint = FIXABLE_JS_RULE
+    .replace("no-var", "no-var-hint")
+    .replace("severity: warning", "severity: hint");
+  let dir = create_test_files([
+    ("sgconfig.yml", CONFIG),
+    ("rules/warning.yml", FIXABLE_JS_RULE),
+    ("rules/hint.yml", hint.as_str()),
+    ("test.js", "var x = 1;"),
+  ])?;
+  for flags in [&[][..], &["--update-all"][..]] {
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(["scan", "--format=github", "--inspect=summary"])
+      .args(flags)
+      .assert()
+      .success()
+      .stdout(contains("::warning"))
+      .stdout(contains("no-var-hint").not())
+      .stderr(contains("reportedDiagnosticCount=1"));
+  }
+  Ok(())
+}
+
+#[test]
+fn test_scan_summary_excludes_automatically_applied_stdin_fix() -> Result<()> {
+  Command::new(cargo_bin!())
+    .args([
+      "scan",
+      "--stdin",
+      "--inline-rules",
+      FIXABLE_JS_RULE,
+      "--update-all",
+      "--inspect=summary",
+    ])
+    .write_stdin("var x = 1;")
+    .assert()
+    .success()
+    .stdout(contains("let x = 1;"))
+    .stderr(contains("Applied 1 changes"))
+    .stderr(contains("reportedDiagnosticCount=0"));
   Ok(())
 }
 
@@ -323,7 +392,8 @@ fn test_sg_scan_html() -> Result<()> {
     .stdout(contains("on-rule"))
     .stdout(contains("script"))
     .stdout(contains("rule-3").not())
-    .stderr(contains("scannedFileCount=1"));
+    .stderr(contains("scannedFileCount=1"))
+    .stderr(contains("reportedDiagnosticCount=1"));
   Ok(())
 }
 
@@ -457,6 +527,7 @@ fn test_severity_threshold_filters_output_and_rule_tally() -> Result<()> {
     .stdout(contains("info-rule").not())
     .stdout(contains("hint-rule").not())
     .stderr(contains("effectiveRuleCount=2,skippedRuleCount=2"))
+    .stderr(contains("reportedDiagnosticCount=2"))
     .stderr(contains("1 error(s) found in code"));
   Ok(())
 }
@@ -756,6 +827,7 @@ fn test_max_diagnostics_shown_stdin() -> Result<()> {
       "scan",
       "--stdin",
       "--json",
+      "--inspect=summary",
       "--inline-rules",
       MAX_DIAG_RULE,
       "--max-results=2",
@@ -763,6 +835,7 @@ fn test_max_diagnostics_shown_stdin() -> Result<()> {
     .write_stdin(input)
     .assert()
     .success()
+    .stderr(contains("reportedDiagnosticCount=2"))
     .get_output()
     .stdout
     .clone();

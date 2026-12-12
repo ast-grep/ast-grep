@@ -97,6 +97,10 @@ pub struct CloudProcessor {
 }
 
 impl PrintProcessor<CloudOutput> for CloudProcessor {
+  fn reports_severity(&self, severity: &Severity) -> bool {
+    self.platform != Platform::GitHub || github_annotation_level(severity).is_some()
+  }
+
   fn print_rule(
     &self,
     matches: Vec<NodeMatch>,
@@ -190,18 +194,24 @@ impl fmt::Display for GithubEscape<'_> {
   }
 }
 
+fn github_annotation_level(severity: &Severity) -> Option<&'static str> {
+  match severity {
+    Severity::Error => Some("error"),
+    Severity::Warning => Some("warning"),
+    Severity::Info => Some("notice"),
+    Severity::Hint => None,
+    Severity::Off => unreachable!("turned-off rule should not have match."),
+  }
+}
+
 fn print_github_rule<W: Write>(
   writer: &mut W,
   m: NodeMatch,
   path: &Path,
   rule: &RuleConfig<SgLang>,
 ) -> Result<()> {
-  let level = match rule.severity {
-    Severity::Error => "error",
-    Severity::Warning => "warning",
-    Severity::Info => "notice",
-    Severity::Hint => return Ok(()),
-    Severity::Off => unreachable!("turned-off rule should not have match."),
+  let Some(level) = github_annotation_level(&rule.severity) else {
+    return Ok(());
   };
   let line = m.start_pos().line() + 1;
   let end_line = m.end_pos().line() + 1;

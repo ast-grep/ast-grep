@@ -19,8 +19,8 @@ use crate::print::{
 };
 use crate::utils::RuleOverwrite;
 use crate::utils::{ContextArgs, InputArgs, OutputArgs, OverwriteArgs, filter_file_rule};
+use crate::utils::{DiagnosticTrace, FileTrace, ScanTrace};
 use crate::utils::{ErrorContext as EC, MaxItemCounter};
-use crate::utils::{FileTrace, ScanTrace};
 use crate::utils::{Items, PathWorker, StdInWorker, Worker};
 
 use std::collections::HashSet;
@@ -82,6 +82,10 @@ impl ScanArg {
   // whether the scan includes all rules available in the project
   fn include_all_rules(&self) -> bool {
     self.overwrite.include_all_rules() && self.rule.is_none() && self.inline_rules.is_none()
+  }
+
+  fn uses_structured_output(&self) -> bool {
+    self.format.is_some() || self.output.json.is_some()
   }
 }
 
@@ -147,6 +151,7 @@ struct ScanWithConfig {
   unused_suppression_rule: RuleConfig<SgLang>,
   no_suppress_all_rule: RuleConfig<SgLang>,
   trace: ScanTrace,
+  diagnostic_trace: DiagnosticTrace,
   proj_dir: PathBuf,
   // TODO: remove this
   error_count: AtomicUsize,
@@ -178,6 +183,7 @@ impl ScanWithConfig {
     };
     let trace = arg.output.inspect.scan_trace(rule_trace);
     trace.print_rules(&configs)?;
+    let diagnostic_trace = arg.output.inspect.diagnostic_trace();
     let absolute_proj_dir = proj_dir
       .canonicalize()
       .or_else(|_| std::env::current_dir())?;
@@ -188,6 +194,7 @@ impl ScanWithConfig {
       unused_suppression_rule,
       no_suppress_all_rule,
       trace,
+      diagnostic_trace,
       proj_dir: absolute_proj_dir,
       error_count: AtomicUsize::new(0),
       max_item_counter,
@@ -206,6 +213,10 @@ impl Worker for ScanWithConfig {
     }
     printer.after_print()?;
     self.trace.print()?;
+    self
+      .diagnostic_trace
+      .add_diagnostics(printer.reported_fix_count());
+    self.diagnostic_trace.print()?;
     let error_count = self.error_count.load(Ordering::Acquire);
     if error_count > 0 {
       Err(anyhow::anyhow!(EC::DiagnosticError(error_count)))
@@ -265,6 +276,7 @@ impl PathWorker for ScanWithConfig {
   ) -> Result<Vec<P::Processed>> {
     let items = filter_file_rule(path, &self.configs, &self.trace)?;
     let mut error_count = 0usize;
+    let mut diagnostic_count = 0usize;
     let mut ret = vec![];
     for grep in items {
       let file_content = grep.source();
@@ -281,8 +293,11 @@ impl PathWorker for ScanWithConfig {
       // exclude_fix rule because we already have diff inspection before
       let scanned = combined.scan(&grep, /* separate_fix*/ interactive);
       if interactive {
-        let diffs = scanned.diffs;
-        let processed = match_rule_diff_on_file(path, diffs, processor)?;
+        let (processed, diff_count) = match_rule_diff_on_file(path, scanned.diffs, processor)?;
+        // JSON and platform formats emit fixes as diagnostic records.
+        if self.arg.uses_structured_output() {
+          diagnostic_count += diff_count;
+        }
         ret.push(processed);
       }
       for (rule, matches) in scanned.matches {
@@ -302,6 +317,9 @@ impl PathWorker for ScanWithConfig {
           continue;
         }
         let match_count = matches.len();
+        if processor.reports_severity(&rule.severity) {
+          diagnostic_count += match_count;
+        }
         if matches!(rule.severity, Severity::Error) {
           error_count = error_count.saturating_add(match_count);
         }
@@ -310,6 +328,7 @@ impl PathWorker for ScanWithConfig {
       }
     }
     self.error_count.fetch_add(error_count, Ordering::AcqRel);
+    self.diagnostic_trace.add_diagnostics(diagnostic_count);
     Ok(ret)
   }
 
@@ -323,9 +342,11 @@ impl PathWorker for ScanWithConfig {
 
 struct ScanStdin {
   rules: Vec<RuleConfig<SgLang>>,
+  diagnostic_trace: DiagnosticTrace,
   // TODO: remove this
   error_count: AtomicUsize,
   max_diagnostics_shown: Option<usize>,
+  rewrites_input: bool,
 }
 impl ScanStdin {
   fn try_new(arg: ScanArg, project: Result<ProjectConfig>) -> Result<Self> {
@@ -343,8 +364,10 @@ impl ScanStdin {
     };
     Ok(Self {
       rules,
+      diagnostic_trace: arg.output.inspect.diagnostic_trace(),
       error_count: AtomicUsize::new(0),
       max_diagnostics_shown: arg.max_results.map(usize::from),
+      rewrites_input: arg.output.update_all && !arg.uses_structured_output(),
     })
   }
 }
@@ -360,6 +383,7 @@ impl Worker for ScanStdin {
       printer.process(item)?;
     }
     printer.after_print()?;
+    self.diagnostic_trace.print()?;
     let error_count = self.error_count.load(Ordering::Acquire);
     if error_count > 0 {
       Err(anyhow::anyhow!(EC::DiagnosticError(error_count)))
@@ -388,6 +412,7 @@ impl StdInWorker for ScanStdin {
     let scanned = combined.scan(&grep, false);
     let mut error_count = 0usize;
     let mut diagnostic_count = 0usize;
+    let mut reported_count = 0usize;
     let mut ret = vec![];
     for (rule, matches) in scanned.matches {
       // Truncate matches if max_diagnostics_shown is set
@@ -405,6 +430,11 @@ impl StdInWorker for ScanStdin {
       }
       let match_count = matches.len();
       diagnostic_count += match_count;
+      if (!self.rewrites_input || rule.fixer.is_empty())
+        && processor.reports_severity(&rule.severity)
+      {
+        reported_count += match_count;
+      }
       if matches!(rule.severity, Severity::Error) {
         error_count = error_count.saturating_add(match_count);
       }
@@ -412,6 +442,7 @@ impl StdInWorker for ScanStdin {
       ret.push(processed);
     }
     self.error_count.fetch_add(error_count, Ordering::AcqRel);
+    self.diagnostic_trace.add_diagnostics(reported_count);
     Ok(ret)
   }
 }
@@ -419,8 +450,8 @@ fn match_rule_diff_on_file<T>(
   path: &Path,
   matches: Vec<(&RuleConfig<SgLang>, NodeMatch<StrDoc<SgLang>>)>,
   processor: &impl PrintProcessor<T>,
-) -> Result<T> {
-  let diffs = matches
+) -> Result<(T, usize)> {
+  let diffs: Vec<_> = matches
     .into_iter()
     .filter_map(|(rule, m)| {
       let fixers = &rule.fixer;
@@ -428,8 +459,12 @@ fn match_rule_diff_on_file<T>(
       Some((diff, rule))
     })
     .collect();
+  let count = diffs
+    .iter()
+    .filter(|(_, rule)| processor.reports_severity(&rule.severity))
+    .count();
   let processed = processor.print_rule_diffs(diffs, path)?;
-  Ok(processed)
+  Ok((processed, count))
 }
 
 fn match_rule_on_file<T>(
