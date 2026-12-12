@@ -4,6 +4,7 @@ use crate::source::Content;
 use crate::{Doc, Node};
 use std::borrow::Cow;
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use crate::replacer::formatted_slice;
 
@@ -18,6 +19,9 @@ pub struct MetaVarEnv<'tree, D: Doc> {
   single_matched: HashMap<MetaVariableID, Node<'tree, D>>,
   multi_matched: HashMap<MetaVariableID, Vec<Node<'tree, D>>>,
   transformed_var: HashMap<MetaVariableID, Underlying<D>>,
+  // Argument captures are isolated from template captures, but must follow
+  // the same copy-on-write backtracking as the rest of the environment.
+  argument_env: Option<Arc<Self>>,
 }
 
 impl<'t, D: Doc> MetaVarEnv<'t, D> {
@@ -26,7 +30,34 @@ impl<'t, D: Doc> MetaVarEnv<'t, D> {
       single_matched: HashMap::new(),
       multi_matched: HashMap::new(),
       transformed_var: HashMap::new(),
+      argument_env: None,
     }
+  }
+
+  /// Start a template scope with a fresh set of argument captures.
+  #[doc(hidden)]
+  pub fn template_scope(&self) -> Self {
+    let mut args = Self::new();
+    args.argument_env = self.argument_env.clone();
+    let mut scope = Self::new();
+    scope.set_argument_env(args);
+    scope
+  }
+
+  #[doc(hidden)]
+  pub fn argument_env(&self) -> Option<&Self> {
+    self.argument_env.as_deref()
+  }
+
+  /// Commit the argument captures from a successful nested match.
+  #[doc(hidden)]
+  pub fn inherit_argument_env(&mut self, source: &Self) {
+    self.argument_env = source.argument_env.clone();
+  }
+
+  #[doc(hidden)]
+  pub fn set_argument_env(&mut self, args: Self) {
+    self.argument_env = Some(Arc::new(args));
   }
 
   pub fn insert(&mut self, id: &str, ret: Node<'t, D>) -> Option<&mut Self> {

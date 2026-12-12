@@ -648,6 +648,22 @@ rule:
     assert!(grep.root().find(&matcher).is_none());
   }
 
+  const FORWARDING_UTILS: &str = r"
+- id: outer
+  arguments: [X]
+  language: Tsx
+  rule:
+    matches:
+      inner:
+        Y:
+          matches: X
+- id: inner
+  arguments: [Y]
+  language: Tsx
+  rule:
+    matches: Y
+";
+
   #[test]
   fn test_nested_parameterized_global_rule_can_use_outer_param_in_nested_call() {
     let matcher = get_matcher_with_globals(
@@ -658,21 +674,7 @@ rule:
       X:
         pattern: Some($INNER)
 ",
-      r"
-- id: outer
-  arguments: [X]
-  language: Tsx
-  rule:
-    matches:
-      inner:
-        Y:
-          matches: X
-- id: inner
-  arguments: [Y]
-  language: Tsx
-  rule:
-    matches: Y
-",
+      FORWARDING_UTILS,
     )
     .expect("should parse");
     let grep = TypeScript::Tsx.ast_grep("Some(123)");
@@ -681,10 +683,7 @@ rule:
     assert!(grep.root().find(&matcher).is_none());
   }
 
-  #[test]
-  fn test_forwarded_param_exports_to_caller() {
-    let matcher = get_matcher_with_globals(
-      r"
+  const FORWARDING_RULE: &str = r"
 rule:
   all:
     - matches:
@@ -692,6 +691,41 @@ rule:
           X:
             pattern: f($A, $_)
     - pattern: f($_, $A)
+";
+
+  #[test]
+  fn test_forwarded_param_exports_to_caller() {
+    let matcher = get_matcher_with_globals(FORWARDING_RULE, FORWARDING_UTILS).unwrap();
+    let grep = TypeScript::Tsx.ast_grep("f(1, 2)");
+    assert!(grep.root().find(&matcher).is_none());
+    let grep = TypeScript::Tsx.ast_grep("f(1, 1)");
+    let found = grep.root().find(&matcher).unwrap();
+    assert_eq!(found.get_env().get_match("A").unwrap().text(), "1");
+  }
+
+  #[test]
+  fn test_failed_forwarding_discards_captures() {
+    // The first branch captures A=1 before failing. The fallback must
+    // leave A unbound so the caller can capture the second argument.
+    for globals in [
+      r"
+- id: outer
+  arguments: [X]
+  language: Tsx
+  rule:
+    any:
+      - matches:
+          inner:
+            Y:
+              matches: X
+      - kind: call_expression
+- id: inner
+  arguments: [Y]
+  language: Tsx
+  rule:
+    all:
+      - matches: Y
+      - regex: '^g'
 ",
       r"
 - id: outer
@@ -701,21 +735,23 @@ rule:
     matches:
       inner:
         Y:
-          matches: X
+          all:
+            - matches: X
+            - regex: '^g'
 - id: inner
   arguments: [Y]
   language: Tsx
   rule:
-    matches: Y
+    any:
+      - matches: Y
+      - kind: call_expression
 ",
-    )
-    .expect("should parse");
-    let grep = TypeScript::Tsx.ast_grep("f(1, 2)");
-    assert!(grep.root().find(&matcher).is_none());
-    let grep = TypeScript::Tsx.ast_grep("f(1, 1)");
-    let found = grep.root().find(&matcher).expect("should match");
-    let a = found.get_env().get_match("A").expect("should export $A");
-    assert_eq!(a.text(), "1");
+    ] {
+      let matcher = get_matcher_with_globals(FORWARDING_RULE, globals).unwrap();
+      let grep = TypeScript::Tsx.ast_grep("f(1, 2)");
+      let found = grep.root().find(&matcher).expect(globals);
+      assert_eq!(found.get_env().get_match("A").unwrap().text(), "2");
+    }
   }
 
   #[test]
