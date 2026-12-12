@@ -17,7 +17,8 @@ pub type Fixes = HashMap<(Range, String), RewriteData>;
 pub struct OneFix {
   pub title: Option<String>,
   pub fixed: String,
-  pub range: Option<Range>,
+  /// the range replaced by `fixed`, which can differ from the diagnostic range
+  pub range: Range,
 }
 
 pub struct RewriteData {
@@ -35,15 +36,12 @@ impl RewriteData {
       .iter()
       .filter_map(|fixer| {
         let edit = node_match.make_edit(&rule.matcher, fixer);
-        let range = node_match.range();
-        // when edit range is not the same as node range, process expand_start/expand_end
-        let range = if edit.position != range.start || edit.deleted_length != range.len() {
-          Some(Range {
-            start: expand_start_position(node_match, edit.position),
-            end: expand_end_position(node_match, edit.position + edit.deleted_length),
-          })
-        } else {
-          None
+        // the diagnostic can be narrower than the matched node, e.g. when it is
+        // reported on a primary label, so the edit range must not be inferred from it.
+        // This also processes expand_start/expand_end
+        let range = Range {
+          start: expand_start_position(node_match, edit.position),
+          end: expand_end_position(node_match, edit.position + edit.deleted_length),
         };
         let rewrite = String::from_utf8(edit.inserted_text).ok()?;
         Some(OneFix {
@@ -127,8 +125,7 @@ pub fn diagnostic_to_code_action(
     .enumerate()
     .map(|(i, fixer)| {
       let mut changes = HashMap::new();
-      let range = fixer.range.unwrap_or(diagnostic.range);
-      let text_edit = TextEdit::new(range, fixer.fixed);
+      let text_edit = TextEdit::new(fixer.range, fixer.fixed);
       changes.insert(text_doc.uri.clone(), vec![text_edit]);
 
       let edit = WorkspaceEdit::new(changes);
