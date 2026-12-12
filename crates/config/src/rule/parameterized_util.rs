@@ -35,7 +35,6 @@ use std::sync::Arc;
 thread_local! {
   static VERIFY_STACK: RefCell<HashSet<String>> = RefCell::new(HashSet::new());
   static ARG_RULE_FRAME: RefCell<Option<Arc<BindingFrame>>> = const { RefCell::new(None) };
-  static ARG_RULE_EXPORT_ENV: RefCell<Vec<*mut ()>> = const { RefCell::new(Vec::new()) };
 }
 
 #[derive(Clone)]
@@ -292,23 +291,19 @@ pub(crate) fn match_bound_rule<'tree, D: Doc>(
   env: &mut Cow<MetaVarEnv<'tree, D>>,
 ) -> Option<Node<'tree, D>> {
   let (rule, parent) = lookup_bound_rule(name)?;
-  with_current_arg_export_env(|export_env: Option<&mut MetaVarEnv<'tree, D>>| {
-    if let Some(export_env) = export_env {
-      let exported_vars: HashSet<String> =
-        rule.defined_vars().into_iter().map(String::from).collect();
-      // Bound argument rules are intentionally isolated from the caller env.
-      // They match against a temporary env seeded only from prior argument
-      // exports in the current parameterized call. Export to the caller happens
-      // later, after the whole template has matched, so export conflicts do not
-      // trigger backtracking here.
-      let mut local_env = Cow::Owned(export_env.clone());
-      let matched = with_binding_frame(parent, || rule.match_node_with_env(node, &mut local_env))?;
-      export_vars(local_env.as_ref(), export_env, &exported_vars)?;
-      Some(matched)
-    } else {
-      with_binding_frame(parent, || rule.match_node_with_env(node, env))
-    }
-  })
+  let Some(exports) = env.argument_env() else {
+    return with_binding_frame(parent, || rule.match_node_with_env(node, env));
+  };
+  // The argument was written in the parent scope. Its own argument env
+  // therefore holds any forwarded captures for that parent.
+  let mut local_env = Cow::Borrowed(exports);
+  let matched = with_binding_frame(parent, || rule.match_node_with_env(node, &mut local_env))?;
+  let exported_vars = rule.defined_vars().into_iter().map(String::from).collect();
+  let mut updated = exports.clone();
+  export_vars(&local_env, &mut updated, &exported_vars)?;
+  updated.inherit_argument_env(&local_env);
+  env.to_mut().set_argument_env(updated);
+  Some(matched)
 }
 
 fn match_global_template<'tree, D: Doc>(
@@ -318,16 +313,15 @@ fn match_global_template<'tree, D: Doc>(
   node: Node<'tree, D>,
   env: &mut Cow<MetaVarEnv<'tree, D>>,
 ) -> Option<Node<'tree, D>> {
-  let mut local_env = Cow::Owned(MetaVarEnv::new());
-  let mut export_env = MetaVarEnv::new();
-  let matched = with_arg_export_env(&mut export_env, || {
-    with_arg_bindings(bindings, || {
-      template.matcher.match_node_with_env(node, &mut local_env)
-    })
+  let mut local_env = Cow::Owned(env.template_scope());
+  let matched = with_arg_bindings(bindings, || {
+    template.matcher.match_node_with_env(node, &mut local_env)
   })?;
-  if !exported_vars.is_empty() {
-    export_vars(&export_env, env.to_mut(), exported_vars)?;
-  }
+  let exports = local_env.argument_env()?;
+  let mut updated = env.as_ref().clone();
+  export_vars(exports, &mut updated, exported_vars)?;
+  updated.inherit_argument_env(exports);
+  *env = Cow::Owned(updated);
   Some(matched)
 }
 
@@ -381,39 +375,6 @@ fn with_binding_frame<T>(frame: Option<Arc<BindingFrame>>, f: impl FnOnce() -> T
   let previous = ARG_RULE_FRAME.with(|current| current.replace(frame));
   let _guard = FrameGuard(previous);
   f()
-}
-
-fn with_arg_export_env<'tree, D: Doc, T>(
-  env: &mut MetaVarEnv<'tree, D>,
-  f: impl FnOnce() -> T,
-) -> T {
-  struct ExportEnvGuard;
-  impl Drop for ExportEnvGuard {
-    fn drop(&mut self) {
-      ARG_RULE_EXPORT_ENV.with(|stack| {
-        stack.borrow_mut().pop();
-      });
-    }
-  }
-  ARG_RULE_EXPORT_ENV.with(|stack| {
-    stack
-      .borrow_mut()
-      .push(env as *mut MetaVarEnv<'tree, D> as *mut ());
-  });
-  let _guard = ExportEnvGuard;
-  f()
-}
-
-fn with_current_arg_export_env<'tree, D: Doc, T>(
-  f: impl FnOnce(Option<&mut MetaVarEnv<'tree, D>>) -> T,
-) -> T {
-  let ptr = ARG_RULE_EXPORT_ENV.with(|stack| stack.borrow().last().copied());
-  let env = ptr.map(|ptr| {
-    // SAFETY: pointers are only pushed by `with_arg_export_env` for the duration
-    // of the matching call on the same thread and with the same `D`/`'tree`.
-    unsafe { &mut *(ptr as *mut MetaVarEnv<'tree, D>) }
-  });
-  f(env)
 }
 
 #[cfg(test)]
