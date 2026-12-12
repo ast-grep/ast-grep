@@ -723,4 +723,109 @@ trait Service {
       ]
     );
   }
+
+  #[test]
+  fn rust_builtin_rules_preserve_equals_in_const_and_static_types() {
+    let combined = rust_combined();
+    for (source, signature) in [
+      (
+        "pub const CURSOR: Option<&dyn Iterator<Item = u8>> = None;",
+        "pub const CURSOR: Option<&dyn Iterator<Item = u8>>",
+      ),
+      (
+        "pub static SHARED: Option<&(dyn Iterator<Item = u8> + Sync)> = None;",
+        "pub static SHARED: Option<&(dyn Iterator<Item = u8> + Sync)>",
+      ),
+      (
+        "static mut CURSOR: Option<&dyn Iterator<Item = u8>> = None;",
+        "static mut CURSOR: Option<&dyn Iterator<Item = u8>>",
+      ),
+      (
+        "pub(crate) const SAME: [u8; (1 == 1) as usize] = [0];",
+        "pub(crate) const SAME: [u8; (1 == 1) as usize]",
+      ),
+      (
+        "const BUFFER: [u8; { let size = 1; size }] = [0];",
+        "const BUFFER: [u8; { let size = 1; size }]",
+      ),
+      (
+        "static BUFFER: [u8; { let size = 1; size }] = [0];",
+        "static BUFFER: [u8; { let size = 1; size }]",
+      ),
+    ] {
+      let grep = SupportLang::Rust.ast_grep(source);
+      let items = combined.extract(grep.root()).collect::<Vec<_>>();
+      assert_eq!(items.len(), 1, "{source}");
+      assert_eq!(items[0].entry.signature, signature, "{source}");
+    }
+  }
+
+  #[test]
+  fn rust_builtin_rules_keep_const_and_static_modifiers() {
+    let combined = rust_combined();
+    let grep = SupportLang::Rust.ast_grep(
+      r#"
+pub const LIMIT: usize = 3;
+pub(crate) const LOCAL: &str = "a=b";
+const PRIVATE: u8 = 1;
+pub(super) static NAME: &str = "x";
+static mut COUNTER: u32 = 0;
+pub static mut SHARED: u32 = 0;
+"#,
+    );
+
+    let items = combined
+      .extract(grep.root())
+      .map(|item| {
+        (
+          item.entry.symbol_type,
+          item.entry.name.to_string(),
+          item.entry.signature.to_string(),
+          item.is_exported,
+        )
+      })
+      .collect::<Vec<_>>();
+
+    assert_eq!(
+      items,
+      vec![
+        (
+          SymbolType::Constant,
+          "LIMIT".to_string(),
+          "pub const LIMIT: usize".to_string(),
+          true
+        ),
+        (
+          SymbolType::Constant,
+          "LOCAL".to_string(),
+          "pub(crate) const LOCAL: &str".to_string(),
+          true
+        ),
+        (
+          SymbolType::Constant,
+          "PRIVATE".to_string(),
+          "const PRIVATE: u8".to_string(),
+          false
+        ),
+        (
+          SymbolType::Variable,
+          "NAME".to_string(),
+          "pub(super) static NAME: &str".to_string(),
+          true
+        ),
+        (
+          SymbolType::Variable,
+          "COUNTER".to_string(),
+          "static mut COUNTER: u32".to_string(),
+          false
+        ),
+        (
+          SymbolType::Variable,
+          "SHARED".to_string(),
+          "pub static mut SHARED: u32".to_string(),
+          true
+        ),
+      ]
+    );
+  }
 }
