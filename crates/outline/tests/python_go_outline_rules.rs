@@ -344,7 +344,8 @@ const A = 1
 const B, C = 2, 3
 const (
     D = iota
-    E, F
+    E, F = iota, iota + 1
+    G, H
 )
 var x int
 var y, z = 1, 2
@@ -365,6 +366,8 @@ type Point struct {
 - Constant item exported D | D = iota
 - Constant item exported E | E
 - Constant item exported F | F
+- Constant item exported G | G
+- Constant item exported H | H
 - Variable item exported x | x int
 - Variable item exported y | y
 - Variable item exported z | z
@@ -394,7 +397,7 @@ var a, b = func() int {
     type T struct{ F int }
     type I interface{ M() }
     type N int
-    return 0
+    return c + d
 }(), 0
 
 type S struct {
