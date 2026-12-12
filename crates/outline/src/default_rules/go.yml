@@ -37,6 +37,16 @@ language: Go
 role: item
 symbolType: struct
 rule:
+  # a multi-name spec is matched per name, so its value is traversed: skip its closures
+  not:
+    inside:
+      kind: func_literal
+      stopBy: end
+      inside:
+        any: [kind: const_spec, kind: var_spec]
+        has:
+          regex: '^,$'
+        stopBy: end
   any:
     # `type Name struct`: match the declaration so the signature keeps `type`
     - kind: type_declaration
@@ -60,6 +70,15 @@ language: Go
 role: item
 symbolType: interface
 rule:
+  not:
+    inside:
+      kind: func_literal
+      stopBy: end
+      inside:
+        any: [kind: const_spec, kind: var_spec]
+        has:
+          regex: '^,$'
+        stopBy: end
   any:
     - kind: type_declaration
       not:
@@ -82,15 +101,29 @@ role: member
 parentRuleIds: [go-struct-type]
 symbolType: field
 rule:
-  kind: field_declaration
-  has:
-    field: name
-    pattern: $NAME
+  any:
+    # `X float64`: match the declaration so the signature keeps the type
+    - kind: field_declaration
+      has:
+        field: name
+        pattern: $NAME
+      not:
+        any:
+          - has:
+              regex: '^,$'
+          - &nested_field
+            inside:
+              kind: field_declaration
+              stopBy: end
+    # `X, Y float64`: one member per name (only names are direct field_identifier children)
+    - kind: field_identifier
+      pattern: $NAME
+      inside:
+        kind: field_declaration
+        not: *nested_field
 name: $NAME
 isPublic:
-  has:
-    field: name
-    regex: '^[A-Z]'
+  regex: '^[A-Z]'
 ---
 id: go-interface-method
 language: Go
@@ -113,6 +146,15 @@ language: Go
 role: item
 symbolType: typeParameter
 rule:
+  not:
+    inside:
+      kind: func_literal
+      stopBy: end
+      inside:
+        any: [kind: const_spec, kind: var_spec]
+        has:
+          regex: '^,$'
+        stopBy: end
   any:
     - kind: type_declaration
       not:
@@ -143,9 +185,28 @@ language: Go
 role: item
 symbolType: constant
 rule:
-  kind: const_spec
-  has:
-    pattern: $NAME
+  not:
+    inside:
+      kind: func_literal
+      stopBy: end
+      inside:
+        any: [kind: const_spec, kind: var_spec]
+        has:
+          regex: '^,$'
+        stopBy: end
+  any:
+    # `const A = 1`: match the spec so the signature keeps the value
+    - kind: const_spec
+      not:
+        has:
+          regex: '^,$'
+      has:
+        pattern: $NAME
+    # `const A, B = 1, 2`: one item per name (only names are direct identifier children)
+    - kind: identifier
+      pattern: $NAME
+      inside:
+        kind: const_spec
 name: $NAME
 ---
 id: go-var
@@ -153,7 +214,26 @@ language: Go
 role: item
 symbolType: variable
 rule:
-  kind: var_spec
-  has:
-    pattern: $NAME
+  not:
+    inside:
+      kind: func_literal
+      stopBy: end
+      inside:
+        any: [kind: const_spec, kind: var_spec]
+        has:
+          regex: '^,$'
+        stopBy: end
+  any:
+    # `var x int`: match the spec so the signature keeps the type
+    - kind: var_spec
+      not:
+        has:
+          regex: '^,$'
+      has:
+        pattern: $NAME
+    # `var x, y int`: one item per name (only names are direct identifier children)
+    - kind: identifier
+      pattern: $NAME
+      inside:
+        kind: var_spec
 name: $NAME
