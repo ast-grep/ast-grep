@@ -4,11 +4,11 @@ use ast_grep_lsp::*;
 use futures::{SinkExt, StreamExt};
 use serde_json::Value;
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex, split};
 use tokio_util::bytes::{BufMut, BytesMut};
 use tokio_util::codec::{Decoder, Encoder, Framed};
-use tower_lsp_server::ls_types::CodeAction;
+use tower_lsp_server::ls_types::{CodeAction, Uri};
 
 pub fn req(msg: &str) -> String {
   format!("Content-Length: {}\r\n\r\n{}", msg.len(), msg)
@@ -312,6 +312,13 @@ pub async fn send_did_open_framed(
 pub async fn wait_for_diagnostics(
   sender: &mut Framed<DuplexStream, LspCodec>,
 ) -> Option<serde_json::Value> {
+  wait_for_diagnostics_in_workspace(sender, "file:///Users/codes/ast-grep-vscode").await
+}
+
+async fn wait_for_diagnostics_in_workspace(
+  sender: &mut Framed<DuplexStream, LspCodec>,
+  workspace_uri: &str,
+) -> Option<serde_json::Value> {
   // Wait for diagnostics
   let mut diagnostics: Option<serde_json::Value> = None;
   for _ in 0..20 {
@@ -327,7 +334,7 @@ pub async fn wait_for_diagnostics(
           "jsonrpc": "2.0",
           "id": msg["id"].clone(),
           "result": [{
-            "uri": "file:///Users/codes/ast-grep-vscode",
+            "uri": workspace_uri,
             "name": "ast-grep-vscode"
           }]
         });
@@ -676,6 +683,45 @@ fix: |-
   assert_eq!(fixed_text, "alert('Hello, world!')\nalert('Another log')");
 }
 
+#[tokio::test]
+async fn test_files_and_ignores_match_path_relative_to_base() {
+  let yamls = r"
+id: only-in-tests
+language: Rust
+files:
+  - tests/**
+rule:
+  kind: function_item
+---
+id: ignored-in-tests
+language: Rust
+ignores:
+  - tests/**
+rule:
+  kind: function_item
+";
+  // The CLI passes the canonicalized project directory as base,
+  // which on Windows is a verbatim `\\?\C:\` path.
+  let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let base = manifest_dir.canonicalize().unwrap();
+  let mut client = create_lsp_framed_with_base(yamls, base).await;
+
+  let workspace_uri = Uri::from_file_path(manifest_dir).unwrap();
+  let file_uri = Uri::from_file_path(manifest_dir.join("tests").join("basic.rs")).unwrap();
+  send_did_open_framed(&mut client, file_uri.as_str(), "rust", "fn main() {}\n").await;
+
+  let diagnostics = wait_for_diagnostics_in_workspace(&mut client, workspace_uri.as_str())
+    .await
+    .expect("No diagnostics received");
+  let codes: Vec<_> = diagnostics
+    .as_array()
+    .expect("Diagnostics should be an array")
+    .iter()
+    .map(|d| d["code"].clone())
+    .collect();
+  assert_eq!(codes, vec!["only-in-tests"]);
+}
+
 // Custom LSP Codec for Content-Length framed JSON-RPC
 #[derive(Default)]
 pub struct LspCodec;
@@ -729,7 +775,13 @@ impl Encoder<serde_json::Value> for LspCodec {
 }
 
 async fn create_lsp_framed(yamls: &'static str) -> Framed<DuplexStream, LspCodec> {
-  let base = Path::new("./").to_path_buf();
+  create_lsp_framed_with_base(yamls, Path::new("./").to_path_buf()).await
+}
+
+async fn create_lsp_framed_with_base(
+  yamls: &'static str,
+  base: PathBuf,
+) -> Framed<DuplexStream, LspCodec> {
   let rule_finder = move || {
     let globals = GlobalRules::default();
     let configs = from_yaml_string(yamls, &globals).unwrap();

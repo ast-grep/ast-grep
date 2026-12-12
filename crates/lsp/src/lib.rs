@@ -241,10 +241,16 @@ impl<L: LSPLang> Backend<L> {
   fn uri_to_relative_path(&self, uri: &Uri) -> Option<PathBuf> {
     let absolute_path = uri.to_file_path()?;
     if let Ok(relative_path) = absolute_path.strip_prefix(&self.base) {
-      Some(relative_path.to_path_buf())
-    } else {
-      Some(absolute_path.to_path_buf())
+      return Some(relative_path.to_path_buf());
     }
+    // base is usually canonicalized, which on Windows adds a `\\?\` prefix
+    // that paths from URIs never have
+    if let Ok(canonical) = absolute_path.canonicalize()
+      && let Ok(relative_path) = canonical.strip_prefix(&self.base)
+    {
+      return Some(relative_path.to_path_buf());
+    }
+    Some(absolute_path.to_path_buf())
   }
 
   fn do_hover(&self, pos_params: TextDocumentPositionParams) -> Option<Hover> {
