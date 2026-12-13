@@ -22,25 +22,25 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@v7.0.1
         with:
           persist-credentials: false
-      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+      - uses: pnpm/setup@v3.2.0
         with:
           version: 12.21.0
           runtime: node@26.13.1
           install: false
-      - uses: laputa-systems/buildlib/setup@33193d4e6de02cd035fd4f8aff99b87e2f82eb86 # v0.14.0
+      - uses: laputa-systems/buildlib/setup@v0.15.0
         with:
           tools: kache
           lock: .github/tools.lock.json
       - id: repomod-kache
-        uses: laputa-systems/buildlib/kache-restore@33193d4e6de02cd035fd4f8aff99b87e2f82eb86 # v0.14.0
+        uses: laputa-systems/buildlib/kache-restore@v0.15.0
         with:
           target: native
       - name: lint
         run: make lint
-      - uses: laputa-systems/buildlib/kache-save@33193d4e6de02cd035fd4f8aff99b87e2f82eb86 # v0.14.0
+      - uses: laputa-systems/buildlib/kache-save@v0.15.0
         with:
           key: ${{ steps.repomod-kache.outputs.key }}
           cache-hit: ${{ steps.repomod-kache.outputs.cache-hit }}
