@@ -7,6 +7,10 @@
   "cpu": [
     "ia32"
   ],
+  "bin": {
+    "sg": "sg.exe",
+    "ast-grep": "ast-grep.exe"
+  },
   "files": [
     "ast-grep.exe",
     "sg.exe"

@@ -10,6 +10,10 @@
   "libc": [
     "glibc"
   ],
+  "bin": {
+    "sg": "sg",
+    "ast-grep": "ast-grep"
+  },
   "files": [
     "ast-grep",
     "sg"
