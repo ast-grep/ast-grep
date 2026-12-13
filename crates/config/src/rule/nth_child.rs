@@ -280,6 +280,10 @@ impl NthChild {
     }
   }
 
+  pub(crate) fn check_cyclic(&self, id: &str) -> bool {
+    self.of_rule.as_ref().is_some_and(|r| r.check_cyclic(id))
+  }
+
   pub fn verify_util(&self) -> Result<(), RuleSerializeError> {
     if let Some(rule) = &self.of_rule {
       rule.verify_util()
