@@ -69,11 +69,10 @@ fn decompose_args(mut rest: &str) -> Option<Vec<(&str, &str)>> {
     let (key, next) = rest.split_once('=')?;
     let next = next.trim_start();
     let end_index = if next.starts_with(['\'', '"', '[']) {
-      let end_char = match next.as_bytes()[0] {
-        b'[' => ']',
-        b => b as char,
-      };
-      next[1..].find(end_char)? + 1
+      match next.as_bytes()[0] {
+        b'[' => next[1..].find(']')? + 1,
+        quote => closing_quote(next, quote)?,
+      }
     } else {
       next.find(',').unwrap_or(next.len()) - 1
     };
@@ -83,6 +82,21 @@ fn decompose_args(mut rest: &str) -> Option<Vec<(&str, &str)>> {
     rest = next.trim_start().trim_start_matches(',').trim();
   }
   Some(args)
+}
+
+/// Index of the quote that closes `s`, skipping YAML escapes (`\x` in "...", `''` in '...').
+fn closing_quote(s: &str, quote: u8) -> Option<usize> {
+  let bytes = s.as_bytes();
+  let mut i = 1;
+  while i < bytes.len() {
+    match bytes[i] {
+      b'\\' if quote == b'"' => i += 2,
+      b'\'' if quote == b'\'' && bytes.get(i + 1) == Some(&b'\'') => i += 2,
+      b if b == quote => return Some(i),
+      _ => i += 1,
+    }
+  }
+  None
 }
 
 fn to_convert(decomposed: DecomposedTransString) -> Result<Convert<String>, ParseTransError> {
@@ -262,6 +276,33 @@ mod test {
     assert_eq!(regex, "(\\w+)");
     // only one closing paren belongs to the call
     assert!(Trans::from_str("substring($A, startChar=1))").is_err());
+  }
+
+  fn replace_by(s: &str) -> String {
+    match Trans::from_str(s).expect("should parse") {
+      Trans::Replace(r) => r.by,
+      _ => panic!("Expected Replace transformation"),
+    }
+  }
+
+  #[test]
+  fn test_escaped_double_quote_in_arg() {
+    let by = replace_by(r#"replace($A, replace=x, by="say \"hi\"")"#);
+    assert_eq!(by, r#"say "hi""#);
+    assert_eq!(replace_by(r#"replace($A, by="a\\", replace=x)"#), r"a\");
+  }
+
+  #[test]
+  fn test_escaped_single_quote_in_arg() {
+    assert_eq!(replace_by("replace($A, by='it''s', replace=x)"), "it's");
+    assert_eq!(replace_by(r"replace($A, by='a\', replace=x)"), r"a\");
+  }
+
+  #[test]
+  fn test_other_quote_in_quoted_arg() {
+    assert_eq!(replace_by(r#"replace($A, replace=x, by="it's")"#), "it's");
+    let by = replace_by(r#"replace($A, replace=x, by='say "hi"')"#);
+    assert_eq!(by, r#"say "hi""#);
   }
 
   #[test]
