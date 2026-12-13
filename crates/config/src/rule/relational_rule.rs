@@ -237,11 +237,6 @@ impl Precedes {
       .collect()
   }
 
-  pub(super) fn check_cyclic(&self, id: &str) -> bool {
-    self.later.check_cyclic_in(id, true)
-      || matches!(&self.stop_by, StopBy::Rule(stop) if stop.check_cyclic_in(id, true))
-  }
-
   pub fn verify_util(&self) -> Result<(), RuleSerializeError> {
     self.later.verify_util()?;
     self.stop_by.verify_util()
@@ -296,11 +291,6 @@ impl Follows {
       .union(&self.stop_by.defined_vars())
       .copied()
       .collect()
-  }
-
-  pub(super) fn check_cyclic(&self, id: &str) -> bool {
-    self.former.check_cyclic_in(id, true)
-      || matches!(&self.stop_by, StopBy::Rule(stop) if stop.check_cyclic_in(id, true))
   }
 
   pub fn verify_util(&self) -> Result<(), RuleSerializeError> {

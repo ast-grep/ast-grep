@@ -76,26 +76,30 @@ trait DependentRule: Sized {
 
 impl DependentRule for SerializableRule {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
-    visit_dependencies(self, sorter, DependencyScope::default())
+    visit_dependencies(self, sorter, |_| true)
   }
 }
 
 impl<L: Language> DependentRule for ParsedGlobalRule<L> {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
-    let scope = DependencyScope {
-      params: &self.params,
-      locals: self.core.utils.as_ref(),
-      in_of_rule: false,
+    // Plain references resolve to parameters and local utilities before globals.
+    let is_global = |id: &String| {
+      !self.params.contains(id)
+        && !self
+          .core
+          .utils
+          .as_ref()
+          .is_some_and(|utils| utils.contains_key(id))
     };
-    visit_dependencies(&self.core.rule, sorter, scope)?;
+    visit_dependencies(&self.core.rule, sorter, is_global)?;
     if let Some(constraints) = &self.core.constraints {
       for rule in constraints.values() {
-        visit_dependencies(rule, sorter, scope)?;
+        visit_dependencies(rule, sorter, is_global)?;
       }
     }
     if let Some(utils) = &self.core.utils {
       for rule in utils.values() {
-        visit_dependencies(rule, sorter, scope)?;
+        visit_dependencies(rule, sorter, is_global)?;
       }
     }
     Ok(())
@@ -163,22 +167,15 @@ impl<'a, T: DependentRule> TopologicalSort<'a, T> {
   }
 }
 
-#[derive(Clone, Copy, Default)]
-struct DependencyScope<'a> {
-  params: &'a [String],
-  locals: Option<&'a HashMap<String, SerializableRule>>,
-  in_of_rule: bool,
-}
-
 fn visit_dependencies<'a, T: DependentRule>(
   rule: &'a SerializableRule,
   sort: &mut TopologicalSort<'a, T>,
-  scope: DependencyScope,
+  is_dependency: impl Fn(&String) -> bool + Copy,
 ) -> OrderResult<()> {
   if let Maybe::Present(matches) = &rule.matches {
     match matches {
       SerializableMatches::Id(id) => {
-        if !scope.params.contains(id) && !scope.locals.is_some_and(|utils| utils.contains_key(id)) {
+        if is_dependency(id) {
           sort.visit(id)?;
         }
       }
@@ -186,7 +183,7 @@ fn visit_dependencies<'a, T: DependentRule>(
         for (callee, args) in call.iter() {
           sort.visit(callee)?;
           for arg in args.values() {
-            visit_dependencies(arg, sort, scope)?;
+            visit_dependencies(arg, sort, is_dependency)?;
           }
         }
       }
@@ -194,41 +191,25 @@ fn visit_dependencies<'a, T: DependentRule>(
   }
   if let Maybe::Present(all) = &rule.all {
     for sub in all {
-      visit_dependencies(sub, sort, scope)?;
+      visit_dependencies(sub, sort, is_dependency)?;
     }
   }
   if let Maybe::Present(any) = &rule.any {
     for sub in any {
-      visit_dependencies(sub, sort, scope)?;
+      visit_dependencies(sub, sort, is_dependency)?;
     }
   }
   if let Maybe::Present(not) = &rule.not {
-    visit_dependencies(not, sort, scope)?;
+    visit_dependencies(not, sort, is_dependency)?;
   }
   if let Maybe::Present(SerializableNthChild::Complex {
     of_rule: Some(of_rule),
     ..
   }) = &rule.nth_child
   {
-    visit_dependencies(
-      of_rule,
-      sort,
-      DependencyScope {
-        in_of_rule: true,
-        ..scope
-      },
-    )?;
-  }
-  // ofRule rescans siblings, so moving to a sibling no longer guarantees progress.
-  if scope.in_of_rule {
-    for relation in [&rule.precedes, &rule.follows] {
-      if let Maybe::Present(rel) = relation {
-        visit_dependencies(&rel.rule, sort, scope)?;
-        if let super::stop_by::SerializableStopBy::Rule(stop) = &rel.stop_by {
-          visit_dependencies(stop, sort, scope)?;
-        }
-      }
-    }
+    // ofRule can evaluate the same node again. Relational recursion is
+    // outside this check because moving to another node can be intentional.
+    visit_dependencies(of_rule, sort, is_dependency)?;
   }
   Ok(())
 }
@@ -473,30 +454,6 @@ local-rule-b:
         ReferentRuleError::CyclicRule(_)
       )))
     ));
-  }
-
-  #[test]
-  fn test_nth_child_sibling_cycles() {
-    for relation in ["precedes", "follows"] {
-      let env = DeserializeEnv::new(TypeScript::Tsx);
-      for body in ["matches: u", "kind: number, stopBy: {matches: u}"] {
-        let yaml = format!(
-          "nthChild:
-  position: 1
-  ofRule:
-    {relation}: {{{body}}}"
-        );
-        let rule: SerializableRule = from_str(&yaml).unwrap();
-        let utils = HashMap::from([("u".to_string(), rule.clone())]);
-        assert_eq!(TopologicalSort::get_order(&utils), Err("u".into()));
-        assert!(env.deserialize_rule(rule).unwrap().check_cyclic("u"));
-      }
-
-      let ordinary = from_str(&format!("u: {{{relation}: {{matches: u}}}}")).unwrap();
-      env
-        .with_utils(&ordinary)
-        .expect("sibling traversal makes progress");
-    }
   }
 
   #[test]
