@@ -54,7 +54,7 @@
     "typegen": "tsimp scripts/generateTypes.ts"
   },
   "devDependencies": {
-    "@ast-grep/napi": "0.51.3",
+    "@ast-grep/napi": "0.51.4",
     "@napi-rs/cli": "3.12.0",
     "@types/node": "^26.0.0",
     "oxlint": "1.97.0",
