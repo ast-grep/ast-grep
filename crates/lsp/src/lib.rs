@@ -14,7 +14,7 @@ use ast_grep_core::{
 };
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::str::FromStr;
 use std::sync::{Arc, RwLock};
 
@@ -245,7 +245,7 @@ impl<L: LSPLang> Backend<L> {
     }
     // base is usually canonicalized, which on Windows adds a `\\?\` prefix
     // that paths from URIs never have
-    if let Ok(canonical) = absolute_path.canonicalize()
+    if let Some(canonical) = canonicalize_existing_ancestor(&absolute_path)
       && let Ok(relative_path) = canonical.strip_prefix(&self.base)
     {
       return Some(relative_path.to_path_buf());
@@ -772,4 +772,19 @@ enum LspError {
   JSONDecodeError(serde_json::Error),
   UnsupportedFileType,
   NoActionableFix,
+}
+
+/// Canonicalize the deepest part of `path` that exists and append the rest,
+/// so documents that are not on disk (unsaved or deleted) still resolve.
+fn canonicalize_existing_ancestor(path: &Path) -> Option<PathBuf> {
+  let mut existing = path;
+  let mut rest = Vec::new();
+  loop {
+    if let Ok(mut canonical) = existing.canonicalize() {
+      canonical.extend(rest.iter().rev());
+      return Some(canonical);
+    }
+    rest.push(existing.file_name()?);
+    existing = existing.parent()?;
+  }
 }

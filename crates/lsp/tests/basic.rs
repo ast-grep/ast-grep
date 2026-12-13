@@ -722,6 +722,46 @@ rule:
   assert_eq!(codes, vec!["only-in-tests"]);
 }
 
+#[tokio::test]
+async fn test_files_and_ignores_match_unsaved_document() {
+  let yamls = r"
+id: only-in-tests
+language: Rust
+files:
+  - tests/**
+rule:
+  kind: function_item
+---
+id: ignored-in-tests
+language: Rust
+ignores:
+  - tests/**
+rule:
+  kind: function_item
+";
+  let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let base = manifest_dir.canonicalize().unwrap();
+  let mut client = create_lsp_framed_with_base(yamls, base).await;
+
+  // The document is not on disk, as with an unsaved buffer.
+  let unsaved = manifest_dir.join("tests").join("not_on_disk.rs");
+  assert!(!unsaved.exists());
+  let workspace_uri = Uri::from_file_path(manifest_dir).unwrap();
+  let file_uri = Uri::from_file_path(unsaved).unwrap();
+  send_did_open_framed(&mut client, file_uri.as_str(), "rust", "fn main() {}\n").await;
+
+  let diagnostics = wait_for_diagnostics_in_workspace(&mut client, workspace_uri.as_str())
+    .await
+    .expect("No diagnostics received");
+  let codes: Vec<_> = diagnostics
+    .as_array()
+    .expect("Diagnostics should be an array")
+    .iter()
+    .map(|d| d["code"].clone())
+    .collect();
+  assert_eq!(codes, vec!["only-in-tests"]);
+}
+
 // Custom LSP Codec for Content-Length framed JSON-RPC
 #[derive(Default)]
 pub struct LspCodec;
