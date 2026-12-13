@@ -7,13 +7,6 @@
 const { spawn } = require("node:child_process");
 const { resolveBinaryPath } = require("./postinstall");
 
-if (process.platform !== "win32") {
-  console.error(
-    "[warn] postinstall script did not run; falling back to runtime binary resolution.",
-  );
-  console.error("Enable postinstall to avoid the per-invocation overhead.");
-}
-
 const binaryPath = resolveBinaryPath();
 if (!binaryPath) {
   console.error(
@@ -23,7 +16,12 @@ if (!binaryPath) {
   process.exit(1);
 }
 
-const child = spawn(binaryPath, process.argv.slice(2), { stdio: "inherit" });
+const args = process.argv.slice(2);
+if (process.platform !== "win32" && typeof process.execve === "function") {
+  process.execve(binaryPath, [binaryPath, ...args], process.env);
+}
+
+const child = spawn(binaryPath, args, { stdio: "inherit" });
 
 child.on("error", (error) => {
   console.error("[ast-grep] Failed to execute native binary:", error);

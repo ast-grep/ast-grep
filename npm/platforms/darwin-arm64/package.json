@@ -7,6 +7,10 @@
   "cpu": [
     "arm64"
   ],
+  "bin": {
+    "sg": "sg",
+    "ast-grep": "ast-grep"
+  },
   "files": [
     "ast-grep",
     "sg"
