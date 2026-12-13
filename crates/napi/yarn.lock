@@ -2,65 +2,65 @@
 # yarn lockfile v1
 
 
-"@ast-grep/napi-darwin-arm64@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-darwin-arm64/-/napi-darwin-arm64-0.51.3.tgz#cf19a1e27bd766bf19ae555ac005f636e0f940bc"
-  integrity sha512-jEetXhk5jdz4tdPVq5zGTxAe46o9ygl7fkuayjkUKBe7DF1EGK51tfI1zKVWqWs1IDzfRSZ+6TKx9KLwp+NfFw==
+"@ast-grep/napi-darwin-arm64@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-darwin-arm64/-/napi-darwin-arm64-0.51.4.tgz#e2e0c994a9a71984729c1c624e1c7715638a0e93"
+  integrity sha512-Zz3z0CLONPsbciTtAsmZaKl6EKQbnOX5f0qoJCwDoXNf0BsdMOKkctukJtmCB3lZZ2eE3ALDo6styqNhwedxhw==
 
-"@ast-grep/napi-darwin-x64@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-darwin-x64/-/napi-darwin-x64-0.51.3.tgz#f309d5304abf4fab55f84f076aadc3c2a4f60749"
-  integrity sha512-8D94ytfbbc89Cer2EMRAgeM0bmYF7wuY9VtEwA+Yrfhphgb8d5dM0BqcTjUplBO84BNg2Oc0GAS7SG6FQQq2ew==
+"@ast-grep/napi-darwin-x64@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-darwin-x64/-/napi-darwin-x64-0.51.4.tgz#7d18c87bf5f35ee20cc33cd68692d9b0dac7919c"
+  integrity sha512-39spQn8Dnx4yJpVb2ttVixB1OJzz7Dq0jUDZOzF1ufSddCZg4Elk7hqtrrneGET/PmF8vI1EKJ2pKQPSJipbDg==
 
-"@ast-grep/napi-linux-arm64-gnu@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-linux-arm64-gnu/-/napi-linux-arm64-gnu-0.51.3.tgz#1055dc15bc679ce350ec79ddc14442c43c3b0e18"
-  integrity sha512-o/qmmOtlA+MB+6BqXLLmJBPPlrdxfTJlEv5wra0JKiK6sQhvrS9FzRCzt4TC1JMvXY0DAqFw4G2pmxRP+KAg0A==
+"@ast-grep/napi-linux-arm64-gnu@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-linux-arm64-gnu/-/napi-linux-arm64-gnu-0.51.4.tgz#dc7b7790003304e640b2d3982fe3bca15bf3d240"
+  integrity sha512-qVZLvtXO6QFfqDW3YL+Ng/a0wEvK4x6MQ5PjX3LS53Rz9FUb0sx4MdkxjY7paZUAtY6igb6uEk8xe5d+2GpM5A==
 
-"@ast-grep/napi-linux-arm64-musl@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-linux-arm64-musl/-/napi-linux-arm64-musl-0.51.3.tgz#bbd7454acac4e87170b91345243ea411d5af1293"
-  integrity sha512-l6MNH2iDhxz7nqwxfHn3DzWaOES9q+c23vD/wDwyjkoDGfgxwzCzj+cLgU/FQ+Ku7bMZd2UKQ9FacLRTSmSIxg==
+"@ast-grep/napi-linux-arm64-musl@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-linux-arm64-musl/-/napi-linux-arm64-musl-0.51.4.tgz#6cd665dd595764f6ddf68424432e7e6f42e684b4"
+  integrity sha512-LNsi+XnFDPL+cEtSJs2pSQ6/YWDu9xmf/FgnXIQBhhPSoCGKN4mRd+XHe1gGaO4mWZIToCG6E+o5bVevkhbOOA==
 
-"@ast-grep/napi-linux-x64-gnu@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-linux-x64-gnu/-/napi-linux-x64-gnu-0.51.3.tgz#9f7ad57e814d435dab1a4cfa25b16d0a90e8bbe4"
-  integrity sha512-zSsre2fZNzrUEBCrBpLd9lhCYN/UkHzxF4wGfD/chS1om/8cBxSngDsgknRxMQ/xIgPLW/e9qN45txKONTh15w==
+"@ast-grep/napi-linux-x64-gnu@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-linux-x64-gnu/-/napi-linux-x64-gnu-0.51.4.tgz#f20a216c270aea8d69c69570931057a0746941e2"
+  integrity sha512-pJc1q7ZBZnvY4NWqrxI+1lsVl5B2l8UbYngw+z/wUQT60cgeCOrS3groCykAVCWkrVLTQQcs78wT2VTZaQ3tog==
 
-"@ast-grep/napi-linux-x64-musl@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-linux-x64-musl/-/napi-linux-x64-musl-0.51.3.tgz#0235a075217faee2e88c5e589828b3e5fced4cdf"
-  integrity sha512-F8nqtnR8GrjjyrllvY/mf9yAdeRljenP/KDfSwyoHC5akmad8e/lh5P3OjTrLZS1RZioHBM3q00qkxQ0rga9LA==
+"@ast-grep/napi-linux-x64-musl@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-linux-x64-musl/-/napi-linux-x64-musl-0.51.4.tgz#f4559a08dc1426efd554f640278434d3807c44bd"
+  integrity sha512-BMg5UbUOzGD3JNiRbnxaCuZMmRYiIPjH6Rhk9tlQjCGqTKTJ/EXVoHUh1ppmDnjAIdzEsiT19iAmJC7jrVCbVA==
 
-"@ast-grep/napi-win32-arm64-msvc@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-win32-arm64-msvc/-/napi-win32-arm64-msvc-0.51.3.tgz#7812490c426895c6faa61cf79d02f46f89341aa1"
-  integrity sha512-9cr1yZ/TKYyP9a1/q54Tqfjc5gG4yokLpwWeHxdUGbJTbnenu4hawd813RAMvfLO7SAvJPrFK1pGKdH93DWsjA==
+"@ast-grep/napi-win32-arm64-msvc@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-win32-arm64-msvc/-/napi-win32-arm64-msvc-0.51.4.tgz#fb2f38d923f579093a576918885f34d255fee0e6"
+  integrity sha512-/cfxtUe7Kt59J2pLslfuwA2Gn1K8hhbdTysZVcwfKSpnt5ERut7apby8n17w3XiG7iF5o/Jy5uWvNhi1eCFLpA==
 
-"@ast-grep/napi-win32-ia32-msvc@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-win32-ia32-msvc/-/napi-win32-ia32-msvc-0.51.3.tgz#0fe23f96cbcf6ab497b9c309b23aaaaf21165f69"
-  integrity sha512-snWcPI07u72Cn2Y/fq86X7DevjqgUtMxBsFS3ytR81S7DT8YNR17oeQTxJx0QzrKNNpTMbbmISycniuivg7HkA==
+"@ast-grep/napi-win32-ia32-msvc@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-win32-ia32-msvc/-/napi-win32-ia32-msvc-0.51.4.tgz#8d0081c62a8bf55a5e3f6b9bd2528f17c48c047f"
+  integrity sha512-rlyjY+ITiFG93RpUSFf0yE2DWHmH4Sivu8nQSYxh8THd6+KAstTWo/Y+OsXxU6iVbuNkKi1ZntNa3s4xgR6uxA==
 
-"@ast-grep/napi-win32-x64-msvc@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi-win32-x64-msvc/-/napi-win32-x64-msvc-0.51.3.tgz#0f9676dbf5a11e7ea58f1245352a35bad072640e"
-  integrity sha512-pG1F5IqCcijEBCb6+U6ADbkydCgHN4+JCFMHwDE4XCOTY0yRqdGHwWiPkELm+fL+tqPPRkAd/kWaqvrT9IIJuQ==
+"@ast-grep/napi-win32-x64-msvc@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi-win32-x64-msvc/-/napi-win32-x64-msvc-0.51.4.tgz#267323393606522b711c1b8c5d3ca3a12c7666e6"
+  integrity sha512-bhefejpJL9NIHNn94qTVNMVk2gDLyMDh6Rc2Ferxh/bdWkx0C6MIzNOrZ1DQotAfPh8U/BmWwnNqWqJYDQvuCQ==
 
-"@ast-grep/napi@0.51.3":
-  version "0.51.3"
-  resolved "https://registry.yarnpkg.com/@ast-grep/napi/-/napi-0.51.3.tgz#9bd71c9e9ceec944d804c6e6d2013e0a10d29045"
-  integrity sha512-C+AWyTwnOGXnZ1UnRbnLgsdcmKLTUSi2qATC8dUYQ43E0x4QGLevfpw9bwrmSUM31K3PK5bB/nII0AHj772pZA==
+"@ast-grep/napi@0.51.4":
+  version "0.51.4"
+  resolved "https://registry.yarnpkg.com/@ast-grep/napi/-/napi-0.51.4.tgz#f47832e40d73234a029dfd8a4a531bceacdb4e9e"
+  integrity sha512-iB9e0z0bQXIwU5yy6yBXNvWzIpY90uOE3pCGW5/gs2ycIWBevofG+dXrIAxqmzVyQ0HJr1zBcaR5/EHmA+25dA==
   optionalDependencies:
-    "@ast-grep/napi-darwin-arm64" "0.51.3"
-    "@ast-grep/napi-darwin-x64" "0.51.3"
-    "@ast-grep/napi-linux-arm64-gnu" "0.51.3"
-    "@ast-grep/napi-linux-arm64-musl" "0.51.3"
-    "@ast-grep/napi-linux-x64-gnu" "0.51.3"
-    "@ast-grep/napi-linux-x64-musl" "0.51.3"
-    "@ast-grep/napi-win32-arm64-msvc" "0.51.3"
-    "@ast-grep/napi-win32-ia32-msvc" "0.51.3"
-    "@ast-grep/napi-win32-x64-msvc" "0.51.3"
+    "@ast-grep/napi-darwin-arm64" "0.51.4"
+    "@ast-grep/napi-darwin-x64" "0.51.4"
+    "@ast-grep/napi-linux-arm64-gnu" "0.51.4"
+    "@ast-grep/napi-linux-arm64-musl" "0.51.4"
+    "@ast-grep/napi-linux-x64-gnu" "0.51.4"
+    "@ast-grep/napi-linux-x64-musl" "0.51.4"
+    "@ast-grep/napi-win32-arm64-msvc" "0.51.4"
+    "@ast-grep/napi-win32-ia32-msvc" "0.51.4"
+    "@ast-grep/napi-win32-x64-msvc" "0.51.4"
 
 "@dprint/android-arm64@0.66.3":
   version "0.66.3"
