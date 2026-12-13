@@ -246,12 +246,19 @@ pub enum Rule {
 impl Rule {
   /// Check if it has a cyclic referent rule with the id.
   pub(crate) fn check_cyclic(&self, id: &str) -> bool {
+    self.check_cyclic_in(id, false)
+  }
+
+  fn check_cyclic_in(&self, id: &str, in_of_rule: bool) -> bool {
+    let check = |r: &Rule| r.check_cyclic_in(id, in_of_rule);
     match self {
-      Rule::All(all) => all.inner().iter().any(|r| r.check_cyclic(id)),
-      Rule::Any(any) => any.inner().iter().any(|r| r.check_cyclic(id)),
-      Rule::Not(not) => not.inner().check_cyclic(id),
-      Rule::Matches(rule) => rule.check_cyclic(id),
+      Rule::All(all) => all.inner().iter().any(check),
+      Rule::Any(any) => any.inner().iter().any(check),
+      Rule::Not(not) => check(not.inner()),
+      Rule::Matches(rule) => rule.check_cyclic(id, in_of_rule),
       Rule::NthChild(n) => n.check_cyclic(id),
+      Rule::Precedes(p) if in_of_rule => p.check_cyclic(id),
+      Rule::Follows(f) if in_of_rule => f.check_cyclic(id),
       _ => false,
     }
   }

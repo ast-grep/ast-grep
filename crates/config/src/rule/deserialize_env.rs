@@ -76,21 +76,26 @@ trait DependentRule: Sized {
 
 impl DependentRule for SerializableRule {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
-    visit_dependent_rule_ids_with_params(self, sorter, None)
+    visit_dependencies(self, sorter, DependencyScope::default())
   }
 }
 
 impl<L: Language> DependentRule for ParsedGlobalRule<L> {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
-    visit_dependent_rule_ids_with_params(&self.core.rule, sorter, Some(&self.params))?;
+    let scope = DependencyScope {
+      params: &self.params,
+      locals: self.core.utils.as_ref(),
+      in_of_rule: false,
+    };
+    visit_dependencies(&self.core.rule, sorter, scope)?;
     if let Some(constraints) = &self.core.constraints {
       for rule in constraints.values() {
-        visit_dependent_rule_ids_with_params(rule, sorter, Some(&self.params))?;
+        visit_dependencies(rule, sorter, scope)?;
       }
     }
     if let Some(utils) = &self.core.utils {
       for rule in utils.values() {
-        visit_dependent_rule_ids_with_params(rule, sorter, Some(&self.params))?;
+        visit_dependencies(rule, sorter, scope)?;
       }
     }
     Ok(())
@@ -158,18 +163,22 @@ impl<'a, T: DependentRule> TopologicalSort<'a, T> {
   }
 }
 
-fn visit_dependent_rule_ids_with_params<'a, T: DependentRule>(
+#[derive(Clone, Copy, Default)]
+struct DependencyScope<'a> {
+  params: &'a [String],
+  locals: Option<&'a HashMap<String, SerializableRule>>,
+  in_of_rule: bool,
+}
+
+fn visit_dependencies<'a, T: DependentRule>(
   rule: &'a SerializableRule,
   sort: &mut TopologicalSort<'a, T>,
-  params: Option<&[String]>,
+  scope: DependencyScope,
 ) -> OrderResult<()> {
-  // Only traverse rules that apply to the same node (matches/all/any/not and
-  // nthChild's ofRule). Relational sub-rules (has/inside/precedes/follows) are
-  // intentionally skipped because they will not introduce recursion.
   if let Maybe::Present(matches) = &rule.matches {
     match matches {
       SerializableMatches::Id(id) => {
-        if !params.is_some_and(|params| params.contains(id)) {
+        if !scope.params.contains(id) && !scope.locals.is_some_and(|utils| utils.contains_key(id)) {
           sort.visit(id)?;
         }
       }
@@ -177,7 +186,7 @@ fn visit_dependent_rule_ids_with_params<'a, T: DependentRule>(
         for (callee, args) in call.iter() {
           sort.visit(callee)?;
           for arg in args.values() {
-            visit_dependent_rule_ids_with_params(arg, sort, params)?;
+            visit_dependencies(arg, sort, scope)?;
           }
         }
       }
@@ -185,23 +194,41 @@ fn visit_dependent_rule_ids_with_params<'a, T: DependentRule>(
   }
   if let Maybe::Present(all) = &rule.all {
     for sub in all {
-      visit_dependent_rule_ids_with_params(sub, sort, params)?;
+      visit_dependencies(sub, sort, scope)?;
     }
   }
   if let Maybe::Present(any) = &rule.any {
     for sub in any {
-      visit_dependent_rule_ids_with_params(sub, sort, params)?;
+      visit_dependencies(sub, sort, scope)?;
     }
   }
   if let Maybe::Present(not) = &rule.not {
-    visit_dependent_rule_ids_with_params(not, sort, params)?;
+    visit_dependencies(not, sort, scope)?;
   }
   if let Maybe::Present(SerializableNthChild::Complex {
     of_rule: Some(of_rule),
     ..
   }) = &rule.nth_child
   {
-    visit_dependent_rule_ids_with_params(of_rule, sort, params)?;
+    visit_dependencies(
+      of_rule,
+      sort,
+      DependencyScope {
+        in_of_rule: true,
+        ..scope
+      },
+    )?;
+  }
+  // ofRule rescans siblings, so moving to a sibling no longer guarantees progress.
+  if scope.in_of_rule {
+    for relation in [&rule.precedes, &rule.follows] {
+      if let Maybe::Present(rel) = relation {
+        visit_dependencies(&rel.rule, sort, scope)?;
+        if let super::stop_by::SerializableStopBy::Rule(stop) = &rel.stop_by {
+          visit_dependencies(stop, sort, scope)?;
+        }
+      }
+    }
   }
   Ok(())
 }
@@ -442,6 +469,57 @@ local-rule-b:
     let ret = DeserializeEnv::parse_global_utils(globals);
     assert!(matches!(
       ret,
+      Err(RuleCoreError::Rule(RuleSerializeError::MatchesReference(
+        ReferentRuleError::CyclicRule(_)
+      )))
+    ));
+  }
+
+  #[test]
+  fn test_nth_child_sibling_cycles() {
+    for relation in ["precedes", "follows"] {
+      let env = DeserializeEnv::new(TypeScript::Tsx);
+      for body in ["matches: u", "kind: number, stopBy: {matches: u}"] {
+        let yaml = format!(
+          "nthChild:
+  position: 1
+  ofRule:
+    {relation}: {{{body}}}"
+        );
+        let rule: SerializableRule = from_str(&yaml).unwrap();
+        let utils = HashMap::from([("u".to_string(), rule.clone())]);
+        assert_eq!(TopologicalSort::get_order(&utils), Err("u".into()));
+        assert!(env.deserialize_rule(rule).unwrap().check_cyclic("u"));
+      }
+
+      let ordinary = from_str(&format!("u: {{{relation}: {{matches: u}}}}")).unwrap();
+      env
+        .with_utils(&ordinary)
+        .expect("sibling traversal makes progress");
+    }
+  }
+
+  #[test]
+  fn test_global_nth_child_local_shadowing() {
+    let parse = |reference: &str, local: &str| {
+      let yaml = format!(
+        "
+- id: A
+  language: Tsx
+  rule:
+    nthChild: {{position: 1, ofRule: {{matches: {reference}}}}}
+  utils:
+    {local}: {{kind: number}}
+- id: B
+  language: Tsx
+  rule: {{matches: A}}"
+      );
+      DeserializeEnv::<TypeScript>::parse_global_utils(from_str(&yaml).unwrap())
+    };
+    parse("B", "B").expect("local B shadows global B");
+    parse("A", "A").expect("local A shadows its enclosing global");
+    assert!(matches!(
+      parse("B", "C"),
       Err(RuleCoreError::Rule(RuleSerializeError::MatchesReference(
         ReferentRuleError::CyclicRule(_)
       )))

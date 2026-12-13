@@ -75,7 +75,7 @@ impl GlobalRules {
       let rule = map.get(id).unwrap();
       // TODO: we can skip check here because insertion order
       // is guaranteed in deserialize_env
-      if rule.check_cyclic(id) {
+      if !rule.registration.local.0.contains_key(id) && rule.check_cyclic(id) {
         return Err(ReferentRuleError::CyclicRule(id.to_string()));
       }
     }
@@ -346,10 +346,14 @@ impl ReferentRule {
     }
   }
 
-  pub(crate) fn check_cyclic(&self, id: &str) -> bool {
+  pub(crate) fn check_cyclic(&self, id: &str, in_of_rule: bool) -> bool {
     match &self.format {
       ReferentFormat::Args(args) => {
-        self.rule_id == id || args.args.values().any(|arg| arg.check_cyclic(id))
+        self.rule_id == id
+          || args
+            .args
+            .values()
+            .any(|arg| arg.check_cyclic_in(id, in_of_rule))
       }
       ReferentFormat::Param => false,
       ReferentFormat::IdRef => self.rule_id == id,
