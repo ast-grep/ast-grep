@@ -11,6 +11,9 @@ function detectPackageName() {
       if (arch === "arm64") return "@ast-grep/cli-darwin-arm64";
       if (arch === "x64") return "@ast-grep/cli-darwin-x64";
       break;
+    case "freebsd":
+      if (arch === "x64") return "@ast-grep/cli-freebsd-x64";
+      break;
     case "linux": {
       const { MUSL, familySync } = require("detect-libc");
       const libc = familySync() === MUSL ? "musl" : "gnu";

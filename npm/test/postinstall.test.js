@@ -35,6 +35,7 @@ function registerPackageSelectionTests() {
     ["linux", "x64", null, "linux-x64-gnu"],
     ["darwin", "x64", null, "darwin-x64"],
     ["darwin", "arm64", null, "darwin-arm64"],
+    ["freebsd", "x64", null, "freebsd-x64"],
     ["win32", "x64", null, "win32-x64-msvc"],
     ["win32", "arm64", null, "win32-arm64-msvc"],
     ["win32", "ia32", null, "win32-ia32-msvc"],
@@ -60,7 +61,7 @@ function registerPackageSelectionTests() {
   test("unsupported platforms and architectures return null", () => {
     assert.equal(detectPackageOnPlatform("linux", "ppc64", "musl"), null);
     assert.equal(detectPackageOnPlatform("linux", "arm", "glibc"), null);
-    assert.equal(detectPackageOnPlatform("freebsd", "x64", null), null);
+    assert.equal(detectPackageOnPlatform("freebsd", "arm64", null), null);
   });
 }
 

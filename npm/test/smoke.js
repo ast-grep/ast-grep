@@ -21,7 +21,9 @@ function npm(args) {
 
 function pack(directory, temp) {
   const result = npm(["pack", directory, "--pack-destination", temp, "--json"]);
-  return path.join(temp, JSON.parse(result)[0].filename);
+  // npm 12 keys the results by package name; earlier versions return an array.
+  const [packed] = Object.values(JSON.parse(result));
+  return path.join(temp, packed.filename);
 }
 
 function verifyBins(prefix, global = false) {
@@ -143,7 +145,7 @@ function verifySearchAndRewrite(temp, cli, env) {
 
 function verifyCustomParserLoading(temp, cli, env) {
   // Exercise native custom language loading on every supported platform.
-  const extension = { win32: "dll", darwin: "dylib", linux: "so" }[
+  const extension = { win32: "dll", darwin: "dylib", freebsd: "so", linux: "so" }[
     process.platform
   ];
   const config = path.join(temp, "sgconfig.yml");

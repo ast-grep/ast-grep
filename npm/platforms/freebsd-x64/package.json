@@ -1,0 +1,35 @@
+{
+  "name": "@ast-grep/cli-freebsd-x64",
+  "version": "0.51.4",
+  "os": [
+    "freebsd"
+  ],
+  "cpu": [
+    "x64"
+  ],
+  "bin": {
+    "sg": "sg",
+    "ast-grep": "ast-grep"
+  },
+  "files": [
+    "ast-grep",
+    "sg"
+  ],
+  "description": "Search and Rewrite code at large scale using precise AST pattern",
+  "keywords": [
+    "ast",
+    "pattern",
+    "codemod",
+    "search",
+    "rewrite"
+  ],
+  "license": "MIT",
+  "engines": {
+    "node": ">= 20.0.0"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org/",
+    "access": "public"
+  },
+  "repository": "https://github.com/ast-grep/ast-grep"
+}
