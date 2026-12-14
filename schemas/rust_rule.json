@@ -927,6 +927,7 @@
           "format": "int32"
         }
       },
+      "additionalProperties": false,
       "required": [
         "source"
       ]
@@ -948,6 +949,7 @@
           "type": "string"
         }
       },
+      "additionalProperties": false,
       "required": [
         "source",
         "replace",
@@ -977,6 +979,7 @@
           }
         }
       },
+      "additionalProperties": false,
       "required": [
         "source",
         "toCase"
@@ -1026,6 +1029,7 @@
           ]
         }
       },
+      "additionalProperties": false,
       "required": [
         "source",
         "rewriters"
