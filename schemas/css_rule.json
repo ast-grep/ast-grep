@@ -577,7 +577,8 @@
           ],
           "enum": []
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SerializableMatches": {
       "anyOf": [

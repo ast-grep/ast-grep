@@ -713,7 +713,8 @@
             "source"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SerializableMatches": {
       "anyOf": [

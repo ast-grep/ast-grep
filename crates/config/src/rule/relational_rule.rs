@@ -11,7 +11,7 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[schemars(
   description = "A relational rule object, which is a Rule object with two additional fields stopBy and field."
 )]
@@ -733,6 +733,22 @@ mod test {
     ]);
     test_found(&["for (;a = 1;) {}"], &rule);
     test_not_found(&["for (;; a = 1) {}", "for (;;) { a = 1}"], &rule);
+  }
+
+  #[test]
+  fn test_relation_rejects_unknown_keys() {
+    // a misspelled key under a relational rule must fail as it does at the rule level
+    let src = "kind: identifier\ninside:\n  kind: program\n  stopby: end\n";
+    let Err(err) = crate::from_str::<SerializableRule>(src) else {
+      panic!("unknown key `stopby` should be rejected");
+    };
+    assert!(err.to_string().contains("unknown field `stopby`"), "{err}");
+    let src = "kind: call_expression\nhas:\n  kind: identifier\n  regx: ^foo$\n";
+    assert!(crate::from_str::<SerializableRule>(src).is_err());
+    let src = "template: ''\nexpandEnd:\n  kind: ','\n  stopby: end\n";
+    assert!(crate::from_str::<crate::fixer::SerializableFixer>(src).is_err());
+    let src = "kind: identifier\ninside:\n  kind: program\n  stopBy: end\n  field: body\n";
+    assert!(crate::from_str::<SerializableRule>(src).is_ok());
   }
 
   #[test]

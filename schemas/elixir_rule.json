@@ -548,7 +548,8 @@
             "target"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SerializableMatches": {
       "anyOf": [
