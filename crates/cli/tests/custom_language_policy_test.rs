@@ -23,6 +23,8 @@ fn loadable_custom_language_config() -> Option<String> {
     "json-mac.so"
   } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
     "json-linux.so"
+  } else if cfg!(all(target_os = "freebsd", target_arch = "x86_64")) {
+    "json-freebsd.so"
   } else {
     return None;
   };

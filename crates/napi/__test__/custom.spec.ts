@@ -4,22 +4,18 @@ import { findInFiles, parse, registerDynamicLanguage } from '../index'
 
 const { platform, arch } = process
 
-const isAppleSilicon = platform === 'darwin' && arch === 'arm64'
-const isX64Linux = platform === 'linux' && arch === 'x64'
-const canTestDynamicLang = isAppleSilicon || isX64Linux
+const parsers: Record<string, string | undefined> = {
+  'darwin-arm64': 'json-mac.so',
+  'linux-x64': 'json-linux.so',
+  'freebsd-x64': 'json-freebsd.so',
+}
+const parser = parsers[`${platform}-${arch}`]
+const canTestDynamicLang = Boolean(parser)
 
-if (isAppleSilicon) {
+if (parser) {
   registerDynamicLanguage({
     json: {
-      libraryPath: '../../fixtures/json-mac.so',
-      languageSymbol: 'tree_sitter_json',
-      extensions: ['json'],
-    },
-  })
-} else if (isX64Linux) {
-  registerDynamicLanguage({
-    json: {
-      libraryPath: '../../fixtures/json-linux.so',
+      libraryPath: `../../fixtures/${parser}`,
       languageSymbol: 'tree_sitter_json',
       extensions: ['json'],
     },

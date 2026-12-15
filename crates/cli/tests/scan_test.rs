@@ -1101,7 +1101,7 @@ rule: { pattern: Some($A) }
   Ok(())
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "freebsd"))]
 #[test]
 fn test_scan_invalid_rule_id() -> Result<()> {
   use std::ffi::OsStr;

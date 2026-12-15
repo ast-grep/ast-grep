@@ -297,12 +297,14 @@ mod test {
   use super::*;
 
   // currently we only have json parser for these platforms
-  // apple silicon macos and linux x86_64
+  // apple silicon macos, linux x86_64 and freebsd x86_64
   fn get_tree_sitter_path() -> &'static str {
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
       "../../fixtures/json-mac.so"
     } else if cfg!(all(target_os = "linux", target_arch = "x86_64")) {
       "../../fixtures/json-linux.so"
+    } else if cfg!(all(target_os = "freebsd", target_arch = "x86_64")) {
+      "../../fixtures/json-freebsd.so"
     } else {
       ""
     }

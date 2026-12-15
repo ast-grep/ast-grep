@@ -81,6 +81,7 @@ extensions: [d, e, f]";
   fn is_test_supported() -> bool {
     cfg!(all(target_os = "macos", target_arch = "aarch64"))
       || cfg!(all(target_os = "linux", target_arch = "x86_64"))
+      || cfg!(all(target_os = "freebsd", target_arch = "x86_64"))
   }
 
   #[test]
@@ -92,6 +93,7 @@ extensions: [d, e, f]";
 libraryPath:
   aarch64-apple-darwin: a/b/c.so
   x86_64-unknown-linux-gnu: a/b/c.so
+  x86_64-unknown-freebsd: a/b/c.so
 extensions: [d, e, f]";
     let cus: CustomLang = from_str(yaml).unwrap();
     assert_eq!(cus.language_symbol, None);
