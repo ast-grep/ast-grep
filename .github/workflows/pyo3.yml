@@ -65,6 +65,35 @@ jobs:
           name: wheels-${{ matrix.target }}
           path: crates/pyo3/dist
 
+  freebsd:
+    name: Test source distribution on FreeBSD amd64
+    needs: sdist
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: wheels
+          path: crates/pyo3/dist
+      - uses: vmactions/freebsd-vm@v1
+        with:
+          release: '15.1'
+          arch: x86_64
+          cpu: 4
+          mem: 12288
+          prepare: pkg install -y rust py312-maturin
+          run: |
+            set -eu
+            export CARGO_TARGET_DIR=/tmp/target
+            cd crates/pyo3
+            # Use FreeBSD's packaged maturin instead of bootstrapping it from PyPI.
+            python3.12 -m venv --system-site-packages /tmp/venv
+            /tmp/venv/bin/pip install pytest
+            /tmp/venv/bin/pip install --no-build-isolation dist/*.tar.gz
+            /tmp/venv/bin/pytest
+
   windows:
     runs-on: windows-latest
     strategy:
