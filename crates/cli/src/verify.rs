@@ -9,7 +9,7 @@ use crate::lang::SgLang;
 use crate::print::ColorArg;
 use crate::utils::{ErrorContext, RuleOverwrite};
 use crate::verify::reporter::TestReportStyle;
-use anyhow::{Result, anyhow};
+use anyhow::{Result, anyhow, ensure};
 use ast_grep_config::RuleCollection;
 use clap::Args;
 use regex::Regex;
@@ -17,7 +17,7 @@ use serde_saphyr::to_string;
 
 use std::collections::HashMap;
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -147,8 +147,19 @@ fn write_merged_to_disk(
   merged: SnapshotCollection,
   path_map: HashMap<String, PathBuf>,
 ) -> Result<()> {
+  // Validate all output names before writing any snapshots.
+  for id in merged.keys() {
+    let name = Path::new(id);
+    ensure!(
+      name.file_name() == Some(name.as_os_str()),
+      ErrorContext::InvalidSnapshotId(id.clone())
+    );
+  }
   for (id, snaps) in merged {
-    let path = &path_map[&id];
+    // Existing snapshots may no longer have a corresponding test case.
+    let Some(path) = path_map.get(&id) else {
+      continue;
+    };
     if !path.exists() {
       std::fs::create_dir_all(path)?;
     }

@@ -371,3 +371,37 @@ fn test_sg_test_rejects_invalid_snapshot_directories() -> Result<()> {
   }
   Ok(())
 }
+
+#[test]
+fn test_sg_test_rejects_paths_in_snapshot_ids() -> Result<()> {
+  let root = TempDir::new()?;
+  let absolute = root.path().join("test-rule");
+  for id in [
+    "../test-rule",
+    "nested/test-rule",
+    "./test-rule",
+    absolute.to_str().unwrap(),
+  ] {
+    let rule = RULE.replace("test-rule", id);
+    let test = TEST.replace("test-rule", id);
+    // Include a valid case to check that updates fail before any writes.
+    let dir = setup()?;
+    std::fs::write(dir.path().join("rules/other.yml"), rule)?;
+    std::fs::write(dir.path().join("rule-tests/other-test.yml"), test)?;
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(["test", "--update-all"])
+      .assert()
+      .code(8)
+      .stderr(contains(format!("Invalid snapshot ID `{id}`")));
+    assert!(!dir.path().join("rule-tests/__snapshots__").exists());
+    assert!(
+      !dir
+        .path()
+        .join("rule-tests/test-rule-snapshot.yml")
+        .exists()
+    );
+    assert!(!root.path().join("test-rule-snapshot.yml").exists());
+  }
+  Ok(())
+}
