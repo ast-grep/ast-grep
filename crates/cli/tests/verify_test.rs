@@ -373,6 +373,24 @@ fn test_sg_test_rejects_invalid_snapshot_directories() -> Result<()> {
 }
 
 #[test]
+fn test_sg_test_preserves_orphaned_snapshots() -> Result<()> {
+  let dir = setup()?;
+  let snapshots = dir.path().join("rule-tests/__snapshots__");
+  std::fs::create_dir(&snapshots)?;
+  let orphan = snapshots.join("old-snapshot.yml");
+  let original = "id: nested/foo\nsnapshots: {}\n";
+  std::fs::write(&orphan, original)?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["test", "--update-all"])
+    .assert()
+    .success();
+  assert_eq!(std::fs::read_to_string(orphan)?, original);
+  assert!(snapshots.join("test-rule-snapshot.yml").is_file());
+  Ok(())
+}
+
+#[test]
 fn test_sg_test_rejects_paths_in_snapshot_ids() -> Result<()> {
   let root = TempDir::new()?;
   let absolute = root.path().join("test-rule");
@@ -388,12 +406,17 @@ fn test_sg_test_rejects_paths_in_snapshot_ids() -> Result<()> {
     let dir = setup()?;
     std::fs::write(dir.path().join("rules/other.yml"), rule)?;
     std::fs::write(dir.path().join("rule-tests/other-test.yml"), test)?;
-    Command::new(cargo_bin!())
-      .current_dir(dir.path())
-      .args(["test", "--update-all"])
-      .assert()
-      .code(8)
-      .stderr(contains(format!("Invalid snapshot ID `{id}`")));
+    for flag in [None, Some("--update-all"), Some("-i")] {
+      Command::new(cargo_bin!())
+        .current_dir(dir.path())
+        .arg("test")
+        .args(flag)
+        .assert()
+        .code(8)
+        .stdout(predicates::str::is_empty())
+        .stderr(contains(format!("Invalid snapshot ID `{id}`")))
+        .stderr(contains("other-test.yml"));
+    }
     assert!(!dir.path().join("rule-tests/__snapshots__").exists());
     assert!(
       !dir

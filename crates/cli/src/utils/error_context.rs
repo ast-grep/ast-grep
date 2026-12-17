@@ -37,7 +37,7 @@ pub enum ErrorContext {
   ParseTest(PathBuf),
   InvalidGlobalUtils,
   InvalidSnapshotDir(PathBuf),
-  InvalidSnapshotId(String),
+  InvalidSnapshotId(String, PathBuf),
   GlobPattern,
   BuildGlobs,
   UnrecognizableLanguage(String),
@@ -95,7 +95,7 @@ impl ErrorContext {
       | ParseSelector
       | InvalidGlobalUtils
       | InvalidSnapshotDir(_)
-      | InvalidSnapshotId(_)
+      | InvalidSnapshotId(..)
       | LangInjection
       | DuplicateRuleId(_)
       | InvalidRuleId(_) => 8,
@@ -206,9 +206,9 @@ impl ErrorMessage {
         "snapshotDir must be a subdirectory of testDir. Please use a relative path without `..`.",
         CONFIG_REFERENCE,
       ),
-      InvalidSnapshotId(id) => Self::new(
-        format!("Invalid snapshot ID `{id}`"),
-        "Use a test ID that is a single file name without directory components.",
+      InvalidSnapshotId(id, file) => Self::new(
+        format!("Invalid snapshot ID `{id}` in {}", file.display()),
+        "Use the same ID for the rule and its test. The ID must be a single file name without directory components.",
         TEST_GUIDE,
       ),
       UnrecognizableLanguage(lang) => Self::new(

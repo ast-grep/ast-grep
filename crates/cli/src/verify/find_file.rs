@@ -18,7 +18,7 @@ const SNAPSHOT_DIR: &str = "__snapshots__";
 pub struct TestHarness {
   pub test_cases: Vec<TestCase>,
   pub snapshots: SnapshotCollection,
-  pub path_map: HashMap<String, PathBuf>,
+  pub snapshot_files: HashMap<String, PathBuf>,
 }
 
 impl TestHarness {
@@ -155,10 +155,14 @@ fn deserialize_test_yaml(
     from_multiple::<TestCase>(&yaml).with_context(|| EC::ParseTest(path.to_path_buf()))?
   {
     if builder.included_in_filter(&test_case.id) {
+      let id = Path::new(&test_case.id);
+      ensure!(
+        id.file_name() == Some(id.as_os_str()),
+        EC::InvalidSnapshotId(test_case.id.clone(), path.to_path_buf())
+      );
+      let file = snapshot_path.join(format!("{}-snapshot.yml", test_case.id));
       let harness = &mut builder.dest;
-      harness
-        .path_map
-        .insert(test_case.id.clone(), snapshot_path.to_path_buf());
+      harness.snapshot_files.insert(test_case.id.clone(), file);
       harness.test_cases.push(test_case);
     }
   }
