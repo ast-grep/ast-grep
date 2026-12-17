@@ -71,7 +71,7 @@ fn run_test_rule_impl<R: Reporter + Send>(
   let TestHarness {
     test_cases,
     snapshots,
-    path_map,
+    snapshot_files,
   } = if let Some(test_dirname) = arg.test_dir {
     let snapshot_dirname = arg.snapshot_dir.as_deref();
     TestHarness::from_dir(&test_dirname, snapshot_dirname, filter, arg.follow)?
@@ -104,7 +104,7 @@ fn run_test_rule_impl<R: Reporter + Send>(
 
   reporter.report_failed_cases(&mut results)?;
   let action = reporter.collect_snapshot_action();
-  apply_snapshot_action(action, &results, snapshots, path_map)?;
+  apply_snapshot_action(action, &results, snapshots, snapshot_files)?;
   reporter.report_summaries(&results)?;
   let result = match reporter.after_report(&results)? {
     reporter::TestResult::Success { message } => {
@@ -132,7 +132,7 @@ fn apply_snapshot_action(
   action: SnapshotAction,
   results: &[CaseResult],
   snapshots: Option<SnapshotCollection>,
-  path_map: HashMap<String, PathBuf>,
+  snapshot_files: HashMap<String, PathBuf>,
 ) -> Result<()> {
   let Some(snapshots) = snapshots else {
     return Ok(());
@@ -140,19 +140,21 @@ fn apply_snapshot_action(
   let Some(merged) = action.update_snapshot_collection(snapshots, results) else {
     return Ok(());
   };
-  write_merged_to_disk(merged, path_map)
+  write_merged_to_disk(merged, snapshot_files)
 }
 
 fn write_merged_to_disk(
   merged: SnapshotCollection,
-  path_map: HashMap<String, PathBuf>,
+  snapshot_files: HashMap<String, PathBuf>,
 ) -> Result<()> {
   for (id, snaps) in merged {
-    let path = &path_map[&id];
-    if !path.exists() {
-      std::fs::create_dir_all(path)?;
+    // Existing snapshots may no longer have a corresponding test case.
+    let Some(file) = snapshot_files.get(&id) else {
+      continue;
+    };
+    if let Some(dir) = file.parent() {
+      std::fs::create_dir_all(dir)?;
     }
-    let file = path.join(format!("{id}-snapshot.yml"));
     std::fs::write(file, to_string(&snaps)?)?;
   }
   Ok(())
