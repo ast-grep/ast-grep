@@ -396,6 +396,7 @@ fn test_sg_test_rejects_paths_in_snapshot_ids() -> Result<()> {
   let absolute = root.path().join("test-rule");
   for id in [
     "../test-rule",
+    "nested/../test-rule",
     "nested/test-rule",
     "./test-rule",
     absolute.to_str().unwrap(),
@@ -415,6 +416,7 @@ fn test_sg_test_rejects_paths_in_snapshot_ids() -> Result<()> {
         .code(8)
         .stdout(predicates::str::is_empty())
         .stderr(contains(format!("Invalid snapshot ID `{id}`")))
+        .stderr(contains("Snapshot IDs must be single file names"))
         .stderr(contains("other-test.yml"));
     }
     assert!(!dir.path().join("rule-tests/__snapshots__").exists());

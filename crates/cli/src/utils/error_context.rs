@@ -208,7 +208,7 @@ impl ErrorMessage {
       ),
       InvalidSnapshotId(id, file) => Self::new(
         format!("Invalid snapshot ID `{id}` in {}", file.display()),
-        "Use the same ID for the rule and its test. The ID must be a single file name without directory components.",
+        "Snapshot IDs must be single file names. Use `react-no-foo` instead of `react/no-foo`, for example.",
         TEST_GUIDE,
       ),
       UnrecognizableLanguage(lang) => Self::new(
