@@ -157,11 +157,15 @@ rule:
   has:
     field: declaration
     any:
-      - kind: class_declaration
-      - kind: abstract_class_declaration
-    has:
-      field: name
-      pattern: $NAME
+      - &named_class
+        any:
+          - kind: class_declaration
+          - kind: abstract_class_declaration
+        has:
+          field: name
+          pattern: $NAME
+      - kind: ambient_declaration
+        has: *named_class
 name: $NAME
 isExported: true
 ---
@@ -696,11 +700,15 @@ rule:
   has:
     field: declaration
     any:
-      - kind: class_declaration
-      - kind: abstract_class_declaration
-    has:
-      field: name
-      pattern: $NAME
+      - &named_class
+        any:
+          - kind: class_declaration
+          - kind: abstract_class_declaration
+        has:
+          field: name
+          pattern: $NAME
+      - kind: ambient_declaration
+        has: *named_class
 name: $NAME
 isExported: true
 ---

@@ -322,3 +322,26 @@ abstract class LocalWidget {
 "#,
   );
 }
+
+#[test]
+fn extracts_exported_ambient_classes() {
+  for lang in [SupportLang::TypeScript, SupportLang::Tsx] {
+    common::assert_outline_signature_snapshot(
+      lang,
+      TYPESCRIPT_RULES,
+      r#"
+export declare abstract class Base<T> {
+  abstract find(): T;
+}
+export declare class Concrete {}
+declare abstract class Local {}
+"#,
+      r#"
+- Class item exported Base | export declare abstract class Base<T> {
+  - Method public find | abstract find(): T
+- Class item exported Concrete | export declare class Concrete {}
+- Class item private Local | abstract class Local {}
+"#,
+    );
+  }
+}
