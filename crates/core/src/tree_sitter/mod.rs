@@ -439,6 +439,15 @@ impl<'r, L: LanguageExt> crate::Node<'r, StrDoc<L>> {
       }
       trailing += 1;
     }
+    // leave out the `\r` of a CRLF line ending, except on an empty last line,
+    // which printers would drop if nothing followed the previous line break
+    if trailing > end
+      && trailing < bytes.len()
+      && bytes[trailing - 1] == b'\r'
+      && !bytes[..trailing - 1].ends_with(b"\n")
+    {
+      trailing -= 1;
+    }
     // lines_before means we matched all context, offset is `before` itself
     let offset = if lines_before == 0 {
       before
