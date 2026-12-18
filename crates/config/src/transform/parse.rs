@@ -68,15 +68,21 @@ fn decompose_args(mut rest: &str) -> Option<Vec<(&str, &str)>> {
   while !rest.is_empty() {
     let (key, next) = rest.split_once('=')?;
     let next = next.trim_start();
-    let end_index = if next.starts_with(['\'', '"', '[']) {
+    let val_len = if next.starts_with(['\'', '"', '[']) {
       match next.as_bytes()[0] {
-        b'[' => next[1..].find(']')? + 1,
-        quote => closing_quote(next, quote)?,
+        b'[' => next[1..].find(']')? + 2,
+        quote => closing_quote(next, quote)? + 1,
       }
     } else {
-      next.find(',').unwrap_or(next.len()) - 1
+      // an unquoted value runs to the next comma; an empty one
+      // (`by=)` or `by=, ...`) is a syntax error, not a panic
+      let len = next.find(',').unwrap_or(next.len());
+      if len == 0 {
+        return None;
+      }
+      len
     };
-    let (val, next) = next.split_at(end_index + 1);
+    let (val, next) = next.split_at(val_len);
     // value should not be trimmed
     args.push((key.trim(), val));
     rest = next.trim_start().trim_start_matches(',').trim();
@@ -303,6 +309,27 @@ mod test {
     assert_eq!(replace_by(r#"replace($A, replace=x, by="it's")"#), "it's");
     let by = replace_by(r#"replace($A, replace=x, by='say "hi"')"#);
     assert_eq!(by, r#"say "hi""#);
+  }
+
+  #[test]
+  fn test_empty_arg_value_is_syntax_error() {
+    // An unquoted empty value used to underflow in `decompose_args`
+    // and panic instead of reporting a syntax error.
+    for case in [
+      "replace($A, replace=x, by=)",
+      "replace($A, replace=, by=y)",
+      "replace($A, replace=x, by= )",
+      "substring($A, startChar=)",
+      "convert($A, toCase=camelCase, separatedBy=)",
+      "rewrite($A, rewriters=[rule1], joinBy=)",
+    ] {
+      assert!(
+        matches!(Trans::from_str(case), Err(ParseTransError::Syntax(_))),
+        "{case}"
+      );
+    }
+    // A quoted empty value is still a valid empty string.
+    assert_eq!(replace_by("replace($A, replace=x, by='')"), "");
   }
 
   #[test]
