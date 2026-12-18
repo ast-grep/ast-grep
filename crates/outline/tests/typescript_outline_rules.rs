@@ -259,3 +259,89 @@ export declare module "exported-package" {
 "#,
   );
 }
+
+#[test]
+fn extracts_typescript_abstract_classes_and_members() {
+  common::assert_outline_signature_snapshot(
+    SupportLang::TypeScript,
+    TYPESCRIPT_RULES,
+    r#"
+export abstract class Repository<T> {
+  protected abstract table: string;
+  constructor(protected db: Db) {}
+  abstract find(id: string): Promise<T>;
+  protected abstract validate(item: T): boolean;
+  abstract get size(): number;
+  save(item: T) {}
+}
+
+abstract class LocalBase {
+  private abstract reset(): void;
+}
+
+export default abstract class DefaultBase {}
+"#,
+    r#"
+- Class item exported Repository | export abstract class Repository<T> {
+  - Field private table | protected abstract table: string
+  - Constructor public constructor | constructor(protected db: Db) {}
+  - Method public find | abstract find(id: string): Promise<T>
+  - Method private validate | protected abstract validate(item: T): boolean
+  - Method public size | abstract get size(): number
+  - Method public save | save(item: T) {}
+- Class item private LocalBase | abstract class LocalBase {
+  - Method private reset | private abstract reset(): void
+- Class item exported DefaultBase | export default abstract class DefaultBase {}
+"#,
+  );
+}
+
+#[test]
+fn extracts_tsx_abstract_classes_and_members() {
+  common::assert_outline_snapshot(
+    SupportLang::Tsx,
+    TYPESCRIPT_RULES,
+    r#"
+export abstract class Widget<P> extends React.Component<P> {
+  abstract renderBody(): JSX.Element;
+  render() {
+    return <div>{this.renderBody()}</div>;
+  }
+}
+
+abstract class LocalWidget {
+  abstract mount(): void;
+}
+"#,
+    r#"
+- Class item exported Widget
+  - Method public renderBody
+  - Method public render
+- Class item private LocalWidget
+  - Method public mount
+"#,
+  );
+}
+
+#[test]
+fn extracts_exported_ambient_classes() {
+  for lang in [SupportLang::TypeScript, SupportLang::Tsx] {
+    common::assert_outline_signature_snapshot(
+      lang,
+      TYPESCRIPT_RULES,
+      r#"
+export declare abstract class Base<T> {
+  abstract find(): T;
+}
+export declare class Concrete {}
+declare abstract class Local {}
+"#,
+      r#"
+- Class item exported Base | export declare abstract class Base<T> {
+  - Method public find | abstract find(): T
+- Class item exported Concrete | export declare class Concrete {}
+- Class item private Local | abstract class Local {}
+"#,
+    );
+  }
+}

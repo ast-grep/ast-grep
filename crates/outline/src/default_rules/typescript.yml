@@ -156,10 +156,16 @@ rule:
   kind: export_statement
   has:
     field: declaration
-    kind: class_declaration
-    has:
-      field: name
-      pattern: $NAME
+    any:
+      - &named_class
+        any:
+          - kind: class_declaration
+          - kind: abstract_class_declaration
+        has:
+          field: name
+          pattern: $NAME
+      - kind: ambient_declaration
+        has: *named_class
 name: $NAME
 isExported: true
 ---
@@ -168,7 +174,9 @@ language: TypeScript
 role: item
 symbolType: class
 rule:
-  kind: class_declaration
+  any:
+    - kind: class_declaration
+    - kind: abstract_class_declaration
   has:
     field: name
     pattern: $NAME
@@ -465,7 +473,9 @@ role: member
 parentRuleIds: [ts-export-class, ts-class]
 symbolType: method
 rule:
-  kind: method_definition
+  any:
+    - kind: method_definition
+    - kind: abstract_method_signature
   has:
     field: name
     pattern: $NAME
@@ -689,10 +699,16 @@ rule:
   kind: export_statement
   has:
     field: declaration
-    kind: class_declaration
-    has:
-      field: name
-      pattern: $NAME
+    any:
+      - &named_class
+        any:
+          - kind: class_declaration
+          - kind: abstract_class_declaration
+        has:
+          field: name
+          pattern: $NAME
+      - kind: ambient_declaration
+        has: *named_class
 name: $NAME
 isExported: true
 ---
@@ -701,7 +717,9 @@ language: Tsx
 role: item
 symbolType: class
 rule:
-  kind: class_declaration
+  any:
+    - kind: class_declaration
+    - kind: abstract_class_declaration
   has:
     field: name
     pattern: $NAME
@@ -998,7 +1016,9 @@ role: member
 parentRuleIds: [tsx-export-class, tsx-class]
 symbolType: method
 rule:
-  kind: method_definition
+  any:
+    - kind: method_definition
+    - kind: abstract_method_signature
   has:
     field: name
     pattern: $NAME
