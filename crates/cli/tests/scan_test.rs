@@ -198,6 +198,36 @@ fn test_scan_summary_counts_fix_diagnostics_in_json() -> Result<()> {
 }
 
 #[test]
+fn test_scan_json_fixes_share_result_limit_with_matches() -> Result<()> {
+  for source in [
+    "var a = 1; var b = 2; var c = 3; var d = 4;",
+    "var a = 1; console.log(a); console.log(2);",
+  ] {
+    let dir = create_test_files([
+      ("sgconfig.yml", CONFIG),
+      ("rules/no-var.yml", FIXABLE_JS_RULE),
+      ("rules/no-console.yml", UNFIXABLE_JS_RULE),
+      ("test.js", source),
+    ])?;
+    let result = Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args([
+        "scan",
+        "--update-all",
+        "--json=compact",
+        "--max-results=2",
+        "--inspect=summary",
+      ])
+      .assert()
+      .success()
+      .stderr(contains("reportedDiagnosticCount=2"));
+    let output: Value = from_slice(&result.get_output().stdout)?;
+    assert_eq!(output.as_array().unwrap().len(), 2);
+  }
+  Ok(())
+}
+
+#[test]
 fn test_scan_summary_counts_github_annotations() -> Result<()> {
   let hint = FIXABLE_JS_RULE
     .replace("no-var", "no-var-hint")

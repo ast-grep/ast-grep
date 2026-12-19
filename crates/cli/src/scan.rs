@@ -293,12 +293,18 @@ impl PathWorker for ScanWithConfig {
       // exclude_fix rule because we already have diff inspection before
       let scanned = combined.scan(&grep, /* separate_fix*/ interactive);
       if interactive {
-        let (processed, diff_count) = match_rule_diff_on_file(path, scanned.diffs, processor)?;
-        // JSON and platform formats emit fixes as diagnostic records.
+        let mut diffs = scanned.diffs;
+        // Structured output reports fixes as diagnostics. Silent edits do not use result slots.
         if self.arg.uses_structured_output() {
-          diagnostic_count += diff_count;
+          diffs.retain(|(rule, _)| {
+            !rule.fixer.is_empty() && processor.reports_severity(&rule.severity)
+          });
+          if let Some(counter) = &self.max_item_counter {
+            diffs.truncate(counter.claim(diffs.len()));
+          }
+          diagnostic_count += diffs.len();
         }
-        ret.push(processed);
+        ret.push(match_rule_diff_on_file(path, diffs, processor)?);
       }
       for (rule, matches) in scanned.matches {
         // Atomically reserve slots for matches, truncating if needed
@@ -450,7 +456,7 @@ fn match_rule_diff_on_file<T>(
   path: &Path,
   matches: Vec<(&RuleConfig<SgLang>, NodeMatch<StrDoc<SgLang>>)>,
   processor: &impl PrintProcessor<T>,
-) -> Result<(T, usize)> {
+) -> Result<T> {
   let diffs: Vec<_> = matches
     .into_iter()
     .filter_map(|(rule, m)| {
@@ -459,12 +465,7 @@ fn match_rule_diff_on_file<T>(
       Some((diff, rule))
     })
     .collect();
-  let count = diffs
-    .iter()
-    .filter(|(_, rule)| processor.reports_severity(&rule.severity))
-    .count();
-  let processed = processor.print_rule_diffs(diffs, path)?;
-  Ok((processed, count))
+  processor.print_rule_diffs(diffs, path)
 }
 
 fn match_rule_on_file<T>(
