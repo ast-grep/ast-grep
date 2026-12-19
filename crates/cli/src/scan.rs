@@ -422,6 +422,9 @@ impl StdInWorker for ScanStdin {
       } else {
         self.max_item_counter.as_ref()
       };
+      if limit.is_some_and(MaxItemCounter::reached_max) {
+        continue;
+      }
       let Some((processed, count)) =
         match_rule_on_file(path, matches, rule, file_content, processor, limit)?
       else {
@@ -595,6 +598,29 @@ rule:
       ..default_scan_arg()
     };
     assert!(run_with_config(arg, Err(anyhow::anyhow!("not found"))).is_ok());
+  }
+
+  #[test]
+  fn test_exhausted_stdin_limit_stays_exhausted() {
+    let other = RULE.replace("id: test", "id: other");
+    let arg = ScanArg {
+      inline_rules: Some(format!("{RULE}---\n{other}")),
+      max_results: Some(1),
+      ..default_scan_arg()
+    };
+    let scan = ScanStdin::try_new(arg, Err(anyhow::anyhow!("not found"))).unwrap();
+    // Simulate a large first rule without allocating millions of matches.
+    let counter = scan.max_item_counter.as_ref().unwrap();
+    assert_eq!(counter.claim(MaxItemCounter::BASELINE), 1);
+    let printer = JSONPrinter::new(Vec::new(), crate::print::JsonStyle::Compact);
+    let results = scan
+      .parse_stdin::<JSONPrinter<Vec<u8>>>(
+        "fn main() { Some(123); Some(123); }".into(),
+        &printer.get_processor(),
+      )
+      .unwrap();
+    assert!(results.is_empty());
+    assert!(counter.reached_max());
   }
 
   #[test]
