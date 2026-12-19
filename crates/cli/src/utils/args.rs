@@ -175,7 +175,8 @@ pub struct OutputArgs {
   /// Inspect information for file/rule discovery and scanning.
   ///
   /// This flag helps user to observe ast-grep's internal filtering of files and rules.
-  /// Inspection will output how many and why files and rules are scanned and skipped.
+  /// Inspection shows how many files and rules are scanned or skipped.
+  /// Scans also report the total number of diagnostics across all severities.
   /// Inspection outputs to stderr and does not affect the result of the search.
   #[clap(long, default_value = "nothing", value_name = "GRANULARITY")]
   pub inspect: Granularity,
