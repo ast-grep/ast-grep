@@ -611,7 +611,7 @@ rule:
     let scan = ScanStdin::try_new(arg, Err(anyhow::anyhow!("not found"))).unwrap();
     // Simulate a large first rule without allocating millions of matches.
     let counter = scan.max_item_counter.as_ref().unwrap();
-    assert_eq!(counter.claim(MaxItemCounter::BASELINE), 1);
+    assert_eq!(counter.claim(usize::MAX), 1);
     let printer = JSONPrinter::new(Vec::new(), crate::print::JsonStyle::Compact);
     let results = scan
       .parse_stdin::<JSONPrinter<Vec<u8>>>(
