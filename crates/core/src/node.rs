@@ -484,6 +484,28 @@ if (a) {
   }
 
   #[test]
+  fn test_context_crlf() {
+    let src = "if (a) {\r\n  test(1)\r\n} else {\r\n  x\r\n}\r\n";
+    let root = Tsx.ast_grep(src);
+    let node = root.root().find("test").expect("should match");
+    let display = node.display_context(0, 0);
+    assert_eq!(display.leading, "  ");
+    assert_eq!(display.trailing, "(1)");
+    let display = node.display_context(1, 1);
+    assert_eq!(display.leading, "if (a) {\r\n  ");
+    assert_eq!(display.trailing, "(1)\r\n} else {");
+    // the match ends right before the line break
+    let node = root.root().find("test(1)").expect("should match");
+    let display = node.display_context(0, 0);
+    assert_eq!(display.trailing, "");
+    // an empty last context line is kept
+    let root = Tsx.ast_grep("test(1)\r\n\r\nx");
+    let node = root.root().find("test(1)").expect("should match");
+    let display = node.display_context(0, 1);
+    assert_eq!(display.trailing, "\r\n\r");
+  }
+
+  #[test]
   fn test_replace_all_nested() {
     let root = Tsx.ast_grep("Some(Some(1))");
     let node = root.root();
