@@ -228,6 +228,76 @@ fn test_scan_json_fixes_share_result_limit_with_matches() -> Result<()> {
 }
 
 #[test]
+fn test_scan_limits_visible_github_annotations() -> Result<()> {
+  let hint = UNFIXABLE_JS_RULE.replace("severity: warning", "severity: hint");
+  let dir = create_test_files([
+    ("sgconfig.yml", CONFIG),
+    ("rules/hint.yml", hint.as_str()),
+    ("rules/warning.yml", FIXABLE_JS_RULE),
+    ("test.js", "console.log(a); var a = 1;"),
+  ])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args([
+      "scan",
+      "--format=github",
+      "--max-results=1",
+      "--inspect=summary",
+    ])
+    .assert()
+    .success()
+    .stdout(contains("::warning"))
+    .stderr(contains("reportedDiagnosticCount=1"));
+  Ok(())
+}
+
+#[test]
+fn test_scan_limits_visible_fixes() -> Result<()> {
+  let rule = format!("{RULE1}\nfix: $A\n");
+  let source = "Some(Some(1)); Some(2);";
+  let dir = create_test_files([("rule.yml", rule.as_str()), ("test.ts", source)])?;
+  for stdin in [true, false] {
+    let mut cmd = Command::new(cargo_bin!());
+    cmd
+      .current_dir(dir.path())
+      .args(["scan", "--rule=rule.yml", "--inspect=summary"]);
+    if stdin {
+      cmd.arg("--stdin").write_stdin(source);
+    }
+    cmd
+      .args(["--report-style=short", "--max-results=2"])
+      .assert()
+      .success()
+      .stdout(contains("on-rule").count(2))
+      .stderr(contains("reportedDiagnosticCount=2"));
+  }
+  Ok(())
+}
+
+#[test]
+fn test_scan_limits_visible_stdin_diagnostics_after_rewrite() -> Result<()> {
+  let rules = format!("{FIXABLE_JS_RULE}---\n{UNFIXABLE_JS_RULE}");
+  Command::new(cargo_bin!())
+    .args([
+      "scan",
+      "--stdin",
+      "--inline-rules",
+      &rules,
+      "--update-all",
+      "--max-results=1",
+      "--inspect=summary",
+      "--report-style=short",
+    ])
+    .write_stdin("var x = 1; var y = 2; console.log(x);")
+    .assert()
+    .success()
+    .stdout(contains("let x = 1; let y = 2;"))
+    .stdout(contains("no-console"))
+    .stderr(contains("reportedDiagnosticCount=1"));
+  Ok(())
+}
+
+#[test]
 fn test_scan_summary_counts_github_annotations() -> Result<()> {
   let hint = FIXABLE_JS_RULE
     .replace("no-var", "no-var-hint")

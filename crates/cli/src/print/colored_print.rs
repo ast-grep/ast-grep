@@ -200,6 +200,20 @@ fn sg_label_to_code_span_label(label: ast_grep_config::Label<impl Doc>) -> Label
 }
 
 impl PrintProcessor<Buffer> for ColoredProcessor {
+  fn select_rule_diffs<'a>(
+    &self,
+    diffs: impl Iterator<Item = Diff<'a>>,
+  ) -> impl Iterator<Item = Diff<'a>> {
+    let mut end = 0;
+    diffs.filter(move |diff| {
+      if diff.range.start < end {
+        return false;
+      }
+      end = diff.range.end;
+      true
+    })
+  }
+
   fn print_rule(
     &self,
     matches: Vec<NodeMatch>,
@@ -256,15 +270,9 @@ impl PrintProcessor<Buffer> for ColoredProcessor {
     let context = self.diff_context();
     let mut buffer = create_buffer(self.color);
     let writer = &mut buffer;
-    let mut start = 0;
     let display_style = &self.config.display_style;
     for (diff, rule) in diffs {
       let range = &diff.range;
-      // skip overlapping diff
-      if range.start < start {
-        continue;
-      }
-      start = range.end;
       if matches!(display_style, DisplayStyle::Rich) {
         self.styles.print_prelude(path, writer)?;
       } else {
@@ -284,7 +292,7 @@ impl PrintProcessor<Buffer> for ColoredProcessor {
           "{}{}{}",
           &source[..range.start],
           diff.replacement,
-          &source[start..],
+          &source[range.end..],
         );
         self
           .styles

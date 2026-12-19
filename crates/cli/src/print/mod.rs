@@ -33,6 +33,14 @@ pub trait PrintProcessor<Output>: Send + Sync + 'static {
     true
   }
 
+  /// Select the fixes this format can show before the scan reserves result slots.
+  fn select_rule_diffs<'a>(
+    &self,
+    diffs: impl Iterator<Item = Diff<'a>>,
+  ) -> impl Iterator<Item = Diff<'a>> {
+    diffs
+  }
+
   fn print_rule(
     &self,
     matches: Vec<NodeMatch>,

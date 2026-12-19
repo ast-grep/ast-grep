@@ -307,29 +307,24 @@ impl PathWorker for ScanWithConfig {
         ret.push(match_rule_diff_on_file(path, diffs, processor)?);
       }
       for (rule, matches) in scanned.matches {
-        // Atomically reserve slots for matches, truncating if needed
-        let matches: Vec<_> = if let Some(counter) = &self.max_item_counter {
-          let wanted = matches.len();
-          // Atomically claim as many slots as we can (up to wanted)
-          let claimed = counter.claim(wanted);
-          if claimed == 0 {
-            break;
-          }
-          matches.into_iter().take(claimed).collect()
-        } else {
-          matches
-        };
-        if matches.is_empty() {
+        if self.should_stop() {
+          break;
+        }
+        let Some((processed, count)) = match_rule_on_file(
+          path,
+          matches,
+          rule,
+          file_content,
+          processor,
+          self.max_item_counter.as_ref(),
+        )?
+        else {
           continue;
-        }
-        let match_count = matches.len();
-        if processor.reports_severity(&rule.severity) {
-          diagnostic_count += match_count;
-        }
+        };
+        diagnostic_count += count;
         if matches!(rule.severity, Severity::Error) {
-          error_count = error_count.saturating_add(match_count);
+          error_count = error_count.saturating_add(count);
         }
-        let processed = match_rule_on_file(path, matches, rule, file_content, processor)?;
         ret.push(processed);
       }
     }
@@ -351,7 +346,7 @@ struct ScanStdin {
   diagnostic_trace: DiagnosticTrace,
   // TODO: remove this
   error_count: AtomicUsize,
-  max_diagnostics_shown: Option<usize>,
+  max_item_counter: Option<MaxItemCounter>,
   rewrites_input: bool,
 }
 impl ScanStdin {
@@ -372,7 +367,7 @@ impl ScanStdin {
       rules,
       diagnostic_trace: arg.output.inspect.diagnostic_trace(),
       error_count: AtomicUsize::new(0),
-      max_diagnostics_shown: arg.max_results.map(usize::from),
+      max_item_counter: arg.max_results.map(MaxItemCounter::new),
       rewrites_input: arg.output.update_all && !arg.uses_structured_output(),
     })
   }
@@ -417,34 +412,27 @@ impl StdInWorker for ScanStdin {
     // do not separate_fix rule in stdin mode
     let scanned = combined.scan(&grep, false);
     let mut error_count = 0usize;
-    let mut diagnostic_count = 0usize;
     let mut reported_count = 0usize;
     let mut ret = vec![];
     for (rule, matches) in scanned.matches {
-      // Truncate matches if max_diagnostics_shown is set
-      let matches: Vec<_> = if let Some(max) = self.max_diagnostics_shown {
-        let remaining = max.saturating_sub(diagnostic_count);
-        if remaining == 0 {
-          break;
-        }
-        matches.into_iter().take(remaining).collect()
+      // Even after the last diagnostic, a later rule may still rewrite stdin.
+      let silent = self.rewrites_input && !rule.fixer.is_empty();
+      let limit = if silent {
+        None
       } else {
-        matches
+        self.max_item_counter.as_ref()
       };
-      if matches.is_empty() {
+      let Some((processed, count)) =
+        match_rule_on_file(path, matches, rule, file_content, processor, limit)?
+      else {
         continue;
-      }
-      let match_count = matches.len();
-      diagnostic_count += match_count;
-      if (!self.rewrites_input || rule.fixer.is_empty())
-        && processor.reports_severity(&rule.severity)
-      {
-        reported_count += match_count;
+      };
+      if !silent {
+        reported_count += count;
       }
       if matches!(rule.severity, Severity::Error) {
-        error_count = error_count.saturating_add(match_count);
+        error_count = error_count.saturating_add(count);
       }
-      let processed = match_rule_on_file(path, matches, rule, file_content, processor)?;
       ret.push(processed);
     }
     self.error_count.fetch_add(error_count, Ordering::AcqRel);
@@ -470,22 +458,40 @@ fn match_rule_diff_on_file<T>(
 
 fn match_rule_on_file<T>(
   path: &Path,
-  matches: Vec<NodeMatch<StrDoc<SgLang>>>,
+  mut matches: Vec<NodeMatch<StrDoc<SgLang>>>,
   rule: &RuleConfig<SgLang>,
   file_content: &str,
   processor: &impl PrintProcessor<T>,
-) -> Result<T> {
-  let file = SimpleFile::new(path.to_string_lossy(), file_content);
-  let processed = if let Some(fixer) = &rule.fixer.first() {
+  limit: Option<&MaxItemCounter>,
+) -> Result<Option<(T, usize)>> {
+  if !processor.reports_severity(&rule.severity) || matches.is_empty() {
+    return Ok(None);
+  }
+  if let Some(fixer) = rule.fixer.first() {
     let diffs = matches
       .into_iter()
-      .map(|m| (Diff::generate(m, &rule.matcher, fixer), rule))
+      .map(|m| Diff::generate(m, &rule.matcher, fixer));
+    let diffs: Vec<_> = processor
+      .select_rule_diffs(diffs)
+      .take_while(|_| limit.is_none_or(|counter| counter.claim(1) != 0))
+      .map(|diff| (diff, rule))
       .collect();
-    processor.print_rule_diffs(diffs, path)?
+    if diffs.is_empty() {
+      return Ok(None);
+    }
+    let count = diffs.len();
+    Ok(Some((processor.print_rule_diffs(diffs, path)?, count)))
   } else {
-    processor.print_rule(matches, file, rule)?
-  };
-  Ok(processed)
+    if let Some(counter) = limit {
+      matches.truncate(counter.claim(matches.len()));
+      if matches.is_empty() {
+        return Ok(None);
+      }
+    }
+    let count = matches.len();
+    let file = SimpleFile::new(path.to_string_lossy(), file_content);
+    Ok(Some((processor.print_rule(matches, file, rule)?, count)))
+  }
 }
 
 #[cfg(test)]
