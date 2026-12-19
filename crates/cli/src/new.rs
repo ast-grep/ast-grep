@@ -175,7 +175,7 @@ fn do_create_entity(entity: Entity, found: ProjectConfig, arg: NewArg) -> Result
   // ask user what destination to create if multiple dirs exist
   match entity {
     Entity::Rule => create_new_rule(found, arg),
-    Entity::Test => create_new_test(found.test_configs, arg.name),
+    Entity::Test => create_new_test(&found.project_dir, found.test_configs, arg.name),
     Entity::Util => create_new_util(found, arg),
     Entity::Project => Err(anyhow::anyhow!(EC::ProjectAlreadyExist)),
   }
@@ -271,7 +271,7 @@ fn create_new_rule(found: ProjectConfig, arg: NewArg) -> Result<ExitCode> {
   println!("Created rules at {}", path.display());
   let need_test = arg.confirm("Do you also need to create a test for the rule?")?;
   if need_test {
-    return create_new_test(test_configs, Some(name));
+    return create_new_test(&project_dir, test_configs, Some(name));
   }
   Ok(ExitCode::SUCCESS)
 }
@@ -288,6 +288,7 @@ invalid:
 }
 
 fn create_new_test(
+  project_dir: &Path,
   test_configs: Option<Vec<TestConfig>>,
   name: Option<String>,
 ) -> Result<ExitCode> {
@@ -311,7 +312,7 @@ fn create_new_test(
       .with_validator(ValueRequiredValidator::default())
       .prompt()?
   };
-  let path = test_dir.join(format!("{name}-test.yml"));
+  let path = project_dir.join(test_dir).join(format!("{name}-test.yml"));
   if path.exists() {
     return Err(anyhow::anyhow!(EC::FileAlreadyExist(path)));
   }
