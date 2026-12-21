@@ -1150,6 +1150,98 @@ int helper(int value) {
   }
 
   #[test]
+  fn typescript_and_tsx_private_filter_keeps_exported_declarations_out() {
+    let source = r#"
+export function exportedFunction() {}
+function privateFunction() {}
+export class ExportedClass {}
+export interface ExportedInterface {}
+export type ExportedType = number;
+export enum ExportedEnum { A }
+class PrivateClass {}
+"#;
+    for language in [SupportLang::TypeScript, SupportLang::Tsx] {
+      let combined = combined_for_lang(
+        language,
+        OutlineExtractorOptions {
+          exported: OutlineFlagFilter::No,
+          ..Default::default()
+        },
+      );
+      let grep = language.ast_grep(source);
+      let names = combined
+        .extract(grep.root())
+        .map(|item| item.entry.name.to_string())
+        .collect::<Vec<_>>();
+      assert_eq!(names, vec!["privateFunction", "PrivateClass"]);
+    }
+  }
+
+  #[test]
+  fn c_declaration_wrapper_filters_keep_embedded_types() {
+    let source = r#"
+struct Foo { int x; } foo;
+union U { int x; } u;
+enum E { A, B } e;
+struct Bar { int y; };
+"#;
+    let struct_combined = combined_for_lang(
+      SupportLang::C,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Struct]),
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::C.ast_grep(source);
+    let structs = struct_combined.extract(grep.root()).collect::<Vec<_>>();
+    assert_eq!(
+      structs
+        .iter()
+        .map(|item| item.entry.name.to_string())
+        .collect::<Vec<_>>(),
+      vec!["Foo", "U", "Bar"]
+    );
+    assert_eq!(
+      structs
+        .iter()
+        .map(|item| {
+          item
+            .members
+            .iter()
+            .map(|member| member.entry.name.to_string())
+            .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>(),
+      vec![vec!["x"], vec!["x"], vec!["y"]]
+    );
+
+    let enum_combined = combined_for_lang(
+      SupportLang::C,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Enum]),
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::C.ast_grep(source);
+    let enums = enum_combined.extract(grep.root()).collect::<Vec<_>>();
+    assert_eq!(
+      enums
+        .iter()
+        .map(|item| item.entry.name.to_string())
+        .collect::<Vec<_>>(),
+      vec!["E"]
+    );
+    assert_eq!(
+      enums[0]
+        .members
+        .iter()
+        .map(|member| member.entry.name.to_string())
+        .collect::<Vec<_>>(),
+      vec!["A", "B"]
+    );
+  }
+
+  #[test]
   fn python_class_filter_keeps_nested_classes_out_of_top_level() {
     let combined = combined_for_lang(
       SupportLang::Python,

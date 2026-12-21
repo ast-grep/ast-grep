@@ -246,6 +246,7 @@ impl OutlinePredicate {
 
 pub(crate) struct ItemScopeGuard<L: Language> {
   pub(crate) rule: RuleConfig<L>,
+  pub(crate) symbol_type: SymbolType,
 }
 
 impl<L: Language> ItemScopeGuard<L> {
@@ -253,8 +254,9 @@ impl<L: Language> ItemScopeGuard<L> {
     common: SerializableOutlineCommon<L>,
     globals: &GlobalRules,
   ) -> Result<Self, OutlineRuleError> {
+    let symbol_type = common.symbol_type;
     let rule = RuleConfig::try_from(common.into_rule_config(), globals)?;
-    Ok(Self { rule })
+    Ok(Self { rule, symbol_type })
   }
 
   pub(crate) fn match_node<'tree, D: Doc>(

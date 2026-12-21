@@ -25,7 +25,7 @@ use std::collections::HashMap;
 use crate::extractor::{
   ItemExtractor, ItemScopeGuard, MemberExtractor, OutlineRuleError, SerializableOutlineRule,
 };
-use crate::model::{OutlineItem, OutlineMember};
+use crate::model::{OutlineItem, OutlineMember, SymbolType};
 use crate::options::OutlineExtractorOptions;
 
 const POTENTIAL_KINDS_INVARIANT: &str =
@@ -53,7 +53,7 @@ enum ItemMatcher {
 
 enum ItemMatch<'a, 'tree, L: LanguageExt> {
   Item(&'a ItemExtractor<L>, NodeMatch<'tree, StrDoc<L>>),
-  ScopeGuard,
+  ScopeGuard(Vec<SymbolType>),
 }
 
 struct ScopedMemberExtractors<'a, L: Language> {
@@ -206,6 +206,7 @@ impl<L: Language> CombinedExtractors<L> {
     OutlineItemIter {
       combined: self,
       traversal: Prune::new(&root),
+      pending: Vec::new(),
     }
   }
 
@@ -213,7 +214,7 @@ impl<L: Language> CombinedExtractors<L> {
   where
     L: LanguageExt,
   {
-    let mut scope_guard = false;
+    let mut scope_guard_types = Vec::new();
     for matcher in self.item_matchers_for_kind(node.kind_id()) {
       match matcher {
         ItemMatcher::Extract(idx) => {
@@ -223,13 +224,72 @@ impl<L: Language> CombinedExtractors<L> {
           }
         }
         ItemMatcher::ScopeGuard(idx) => {
-          if self.item_scope_guards[*idx].match_node(node).is_some() {
-            scope_guard = true;
+          let guard = &self.item_scope_guards[*idx];
+          if guard.match_node(node).is_some() {
+            scope_guard_types.push(guard.symbol_type);
           }
         }
       }
     }
-    scope_guard.then_some(ItemMatch::ScopeGuard)
+    (!scope_guard_types.is_empty()).then_some(ItemMatch::ScopeGuard(scope_guard_types))
+  }
+
+  fn match_active_child<'a, 'tree>(
+    &'a self,
+    node: &Node<'tree, StrDoc<L>>,
+    guard_types: &[SymbolType],
+  ) -> Option<(&'a ItemExtractor<L>, NodeMatch<'tree, StrDoc<L>>)>
+  where
+    L: LanguageExt,
+  {
+    for matcher in self.item_matchers_for_kind(node.kind_id()) {
+      let ItemMatcher::Extract(idx) = matcher else {
+        continue;
+      };
+      let extractor = &self.item_extractors[*idx];
+      if guard_types.contains(&extractor.common.symbol_type) {
+        continue;
+      }
+      if let Some(matched) = extractor.match_node(node) {
+        return Some((extractor, matched));
+      }
+    }
+    None
+  }
+
+  fn extract_guard_children<'tree>(
+    &self,
+    node: &Node<'tree, StrDoc<L>>,
+    guard_types: &[SymbolType],
+  ) -> Vec<OutlineItem<'tree>>
+  where
+    L: LanguageExt,
+  {
+    let mut items = Vec::new();
+    for child in node.children() {
+      let Some((extractor, node_match)) = self.match_active_child(&child, guard_types) else {
+        continue;
+      };
+      let mut traversal = Prune::new(node_match.get_node());
+      let item_subtree = traversal.current_subtree();
+      let members =
+        if let Some(member_extractors) = self.member_scope_for(&extractor.common.rule.id) {
+          traversal.descend();
+          collect_scoped_members(
+            &mut traversal,
+            member_extractors,
+            &self.options,
+            item_subtree,
+          )
+        } else {
+          vec![]
+        };
+      let item = extractor.extract(&node_match, members);
+      if self.options.keep_item(&item) {
+        items.push(item);
+      }
+    }
+    items
   }
 }
 
@@ -261,6 +321,7 @@ impl<'a, L: Language> ScopedMemberExtractors<'a, L> {
 struct OutlineItemIter<'a, 'tree, L: LanguageExt> {
   combined: &'a CombinedExtractors<L>,
   traversal: Prune<'tree, L>,
+  pending: Vec<OutlineItem<'tree>>,
 }
 
 impl<'a, 'tree, L: LanguageExt> Iterator for OutlineItemIter<'a, 'tree, L> {
@@ -268,6 +329,9 @@ impl<'a, 'tree, L: LanguageExt> Iterator for OutlineItemIter<'a, 'tree, L> {
 
   fn next(&mut self) -> Option<Self::Item> {
     loop {
+      if let Some(item) = self.pending.pop() {
+        return Some(item);
+      }
       let node = self.traversal.current_node()?;
       if let Some(item) = self.visit_current_node(node) {
         return Some(item);
@@ -284,9 +348,19 @@ impl<'a, 'tree, L: LanguageExt> OutlineItemIter<'a, 'tree, L> {
       self.traversal.descend();
       return None;
     };
-    let ItemMatch::Item(extractor, node_match) = item_match else {
-      self.traversal.skip_subtree();
-      return None;
+    let (extractor, node_match) = match item_match {
+      ItemMatch::Item(extractor, node_match) => (extractor, node_match),
+      ItemMatch::ScopeGuard(guard_types) => {
+        let mut items = combined.extract_guard_children(&node, &guard_types);
+        self.traversal.skip_subtree();
+        if items.is_empty() {
+          return None;
+        }
+        items.reverse();
+        let first = items.pop();
+        self.pending.extend(items);
+        return first;
+      }
     };
     let members = self.collect_members_for_item(&extractor.common.rule.id, item_subtree);
     let item = extractor.extract(&node_match, members);
@@ -753,6 +827,85 @@ name: $NAME
 
     assert_eq!(items.len(), 1);
     assert_eq!(items[0].entry.name, "kept");
+  }
+
+  #[test]
+  fn scope_guard_descends_to_active_direct_child() {
+    let extractors = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-pruned-export
+language: TypeScript
+role: item
+symbolType: function
+rule:
+  pattern: export function $NAME() {}
+name: $NAME
+---
+id: ts-retained-declaration
+language: TypeScript
+role: item
+symbolType: class
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+"#,
+    )
+    .expect("extractors should deserialize");
+    let options = OutlineExtractorOptions {
+      symbol_types: Some(vec![SymbolType::Class]),
+      ..Default::default()
+    };
+    let combined = CombinedExtractors::try_from_rules(extractors, options, &Default::default())
+      .expect("extractors should parse");
+    let grep = SupportLang::TypeScript.ast_grep("export function kept() {}");
+
+    let items = combined.extract(grep.root()).collect::<Vec<_>>();
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].entry.name.as_ref(), "kept");
+  }
+
+  #[test]
+  fn scope_guard_keeps_same_symbol_type_direct_child_suppressed() {
+    let extractors = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-exported-function
+language: TypeScript
+role: item
+symbolType: function
+rule:
+  pattern: export function $NAME() {}
+name: $NAME
+isExported: true
+---
+id: ts-private-function
+language: TypeScript
+role: item
+symbolType: function
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+isExported: false
+"#,
+    )
+    .expect("extractors should deserialize");
+    let options = OutlineExtractorOptions {
+      exported: OutlineFlagFilter::No,
+      ..Default::default()
+    };
+    let combined = CombinedExtractors::try_from_rules(extractors, options, &Default::default())
+      .expect("extractors should parse");
+    let grep = SupportLang::TypeScript.ast_grep("export function hidden() {}");
+
+    let items = combined.extract(grep.root()).collect::<Vec<_>>();
+
+    assert!(items.is_empty());
   }
 
   #[test]
