@@ -484,6 +484,40 @@ if (a) {
   }
 
   #[test]
+  fn test_context_crlf() {
+    let src = "if (a) {\r\n  test(1)\r\n} else {\r\n  x\r\n}\r\n";
+    let root = Tsx.ast_grep(src);
+    let node = root.root().find("test").expect("should match");
+    let display = node.display_context(0, 0);
+    assert_eq!(display.leading, "  ");
+    assert_eq!(display.trailing, "(1)");
+    let display = node.display_context(1, 1);
+    assert_eq!(display.leading, "if (a) {\r\n  ");
+    assert_eq!(display.trailing, "(1)\r\n} else {");
+    // the match ends right before the line break
+    let node = root.root().find("test(1)").expect("should match");
+    let display = node.display_context(0, 0);
+    assert_eq!(display.trailing, "");
+    // an empty last context line is kept
+    let root = Tsx.ast_grep("test(1)\r\n\r\nx");
+    let node = root.root().find("test(1)").expect("should match");
+    let display = node.display_context(0, 1);
+    assert_eq!(display.trailing, "\r\n\r");
+
+    // A lone carriage return at EOF is part of the trailing context.
+    let root = Tsx.ast_grep("test(1)\r");
+    let node = root.root().find("test(1)").expect("should match");
+    assert_eq!(node.display_context(0, 0).trailing, "\r");
+
+    // The TSX hashbang includes the carriage return but excludes the newline.
+    let root = Tsx.ast_grep("#!/usr/bin/env node\r\ntest(1)");
+    let node = root.root().child(0).expect("should have a hashbang");
+    let display = node.display_context(0, 0);
+    assert_eq!(display.matched, "#!/usr/bin/env node\r");
+    assert_eq!(display.trailing, "");
+  }
+
+  #[test]
   fn test_replace_all_nested() {
     let root = Tsx.ast_grep("Some(Some(1))");
     let node = root.root();
