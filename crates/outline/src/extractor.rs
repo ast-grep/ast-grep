@@ -244,6 +244,27 @@ impl OutlinePredicate {
   }
 }
 
+pub(crate) struct ItemScopeGuard<L: Language> {
+  pub(crate) rule: RuleConfig<L>,
+}
+
+impl<L: Language> ItemScopeGuard<L> {
+  pub(crate) fn try_from(
+    common: SerializableOutlineCommon<L>,
+    globals: &GlobalRules,
+  ) -> Result<Self, OutlineRuleError> {
+    let rule = RuleConfig::try_from(common.into_rule_config(), globals)?;
+    Ok(Self { rule })
+  }
+
+  pub(crate) fn match_node<'tree, D: Doc>(
+    &self,
+    node: &Node<'tree, D>,
+  ) -> Option<NodeMatch<'tree, D>> {
+    self.rule.matcher.match_node(node.clone())
+  }
+}
+
 /// Runnable item extractor for top-level file/module structure.
 pub struct ItemExtractor<L: Language> {
   pub common: ExtractorCommon<L>,

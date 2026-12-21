@@ -38,8 +38,10 @@ pub const DEFAULT_OUTLINE_RULES: &str = concat!(
 mod tests {
   use super::DEFAULT_OUTLINE_RULES;
   use crate::{
-    combined_extractor::CombinedExtractors, extractor::parse_outline_rules, model::SymbolType,
-    options::OutlineExtractorOptions,
+    combined_extractor::CombinedExtractors,
+    extractor::parse_outline_rules,
+    model::SymbolType,
+    options::{OutlineExtractorOptions, OutlineFlagFilter},
   };
   use ast_grep_core::tree_sitter::LanguageExt;
   use ast_grep_language::SupportLang;
@@ -49,10 +51,17 @@ mod tests {
   }
 
   fn rust_combined_with(options: OutlineExtractorOptions) -> CombinedExtractors<SupportLang> {
+    combined_for_lang(SupportLang::Rust, options)
+  }
+
+  fn combined_for_lang(
+    language: SupportLang,
+    options: OutlineExtractorOptions,
+  ) -> CombinedExtractors<SupportLang> {
     let rules = parse_outline_rules::<SupportLang>(DEFAULT_OUTLINE_RULES)
       .expect("builtin outline rules should deserialize")
       .into_iter()
-      .filter(|rule| rule.common().language == SupportLang::Rust)
+      .filter(|rule| rule.common().language == language)
       .collect::<Vec<_>>();
     CombinedExtractors::try_from_rules(rules, options, &Default::default())
       .expect("rules should compile")
@@ -827,5 +836,191 @@ pub static mut SHARED: u32 = 0;
         ),
       ]
     );
+  }
+
+  #[test]
+  fn rust_function_filter_keeps_nested_functions_and_methods_out_of_top_level() {
+    let combined = rust_combined_with(OutlineExtractorOptions {
+      symbol_types: Some(vec![SymbolType::Function]),
+      ..Default::default()
+    });
+    let grep = SupportLang::Rust.ast_grep(
+      r#"
+const INIT: () = {
+  fn nested_in_const() {}
+};
+
+fn top() {
+  fn nested() {}
+}
+
+mod api {
+  pub fn module_fn() {}
+}
+
+struct Service;
+
+impl Service {
+  fn private_method(&self) {}
+  pub fn public_method(&self) {}
+}
+
+trait Contract {
+  fn required(&self);
+  fn provided(&self) {}
+}
+"#,
+    );
+
+    let names = combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["top"]);
+  }
+
+  #[test]
+  fn rust_exported_filter_keeps_impl_methods_out_of_top_level() {
+    let combined = rust_combined_with(OutlineExtractorOptions {
+      exported: OutlineFlagFilter::Yes,
+      ..Default::default()
+    });
+    let grep = SupportLang::Rust.ast_grep(
+      r#"
+pub fn exported() {}
+
+fn private() {}
+
+mod api {
+  pub fn module_fn() {}
+}
+
+struct Service;
+
+impl Service {
+  pub fn public_method(&self) {}
+  fn private_method(&self) {}
+}
+
+trait Contract {
+  fn required(&self);
+}
+"#,
+    );
+
+    let names = combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["exported"]);
+  }
+
+  #[test]
+  fn typescript_function_and_export_filters_keep_members_out_of_top_level() {
+    let source = r#"
+function top() {
+  function nested() {}
+}
+
+class Service {
+  method() {}
+  private privateMethod() {}
+}
+"#;
+    let function_filtered = combined_for_lang(
+      SupportLang::TypeScript,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Function]),
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::TypeScript.ast_grep(source);
+    let names = function_filtered
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["top"]);
+
+    let exported_source = r#"
+export function exported() {}
+function hidden() {}
+class Service {
+  method() {
+    function nested() {}
+  }
+}
+"#;
+    let exported_filtered = combined_for_lang(
+      SupportLang::TypeScript,
+      OutlineExtractorOptions {
+        exported: OutlineFlagFilter::Yes,
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::TypeScript.ast_grep(exported_source);
+    let names = exported_filtered
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["exported"]);
+  }
+
+  #[test]
+  fn python_function_filter_keeps_class_methods_out_of_top_level() {
+    let combined = combined_for_lang(
+      SupportLang::Python,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Function]),
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::Python.ast_grep(
+      r#"
+def top():
+    def nested():
+        pass
+
+class Service:
+    def method(self):
+        pass
+
+    async def async_method(self):
+        pass
+"#,
+    );
+
+    let names = combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["top"]);
+  }
+
+  #[test]
+  fn python_class_filter_keeps_nested_classes_out_of_top_level() {
+    let combined = combined_for_lang(
+      SupportLang::Python,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Class]),
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::Python.ast_grep(
+      r#"
+def factory():
+    class Local:
+        pass
+
+class Top:
+    class Nested:
+        pass
+"#,
+    );
+
+    let names = combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["Top"]);
   }
 }
