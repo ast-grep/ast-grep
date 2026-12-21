@@ -21,7 +21,7 @@ fn get_text_from_env<D: Doc>(var: &MetaVariable, ctx: &mut Ctx<'_, '_, D>) -> Op
 /// Both `start_char` and `end_char` support negative indexing,
 /// which counts character from the end of an array, moving backwards.
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Substring<T> {
   /// source meta variable to be transformed
   pub source: T,
@@ -63,7 +63,7 @@ fn resolve_char(opt: &Option<i32>, dft: i32, len: i32) -> usize {
 
 /// Replaces a substring in the meta variable's text content with another string.
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Replace<T> {
   /// source meta variable to be transformed
   pub source: T,
@@ -83,7 +83,7 @@ impl Replace<MetaVariable> {
 
 /// Converts the source meta variable's text content to a specified case format.
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Convert<T> {
   /// source meta variable to be transformed
   pub source: T,
@@ -305,6 +305,14 @@ mod test {
     "#,
     );
     assert!(parsed.is_err());
+  }
+
+  #[test]
+  fn test_object_form_rejects_unknown_keys() {
+    assert!(parse("substring: { source: $A, endchar: -1 }").is_err());
+    assert!(parse("replace: { source: $A, replace: a, by: b, flags: i }").is_err());
+    assert!(parse("convert: { source: $A, toCase: camelCase, separatedby: [dash] }").is_err());
+    assert!(parse("rewrite: { source: $A, rewriters: [r], joinby: ',' }").is_err());
   }
 
   fn transform_env(trans: HashMap<String, Trans<String>>) -> HashMap<String, String> {

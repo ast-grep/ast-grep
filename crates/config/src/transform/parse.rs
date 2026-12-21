@@ -236,6 +236,12 @@ mod test {
   }
 
   #[test]
+  fn test_string_form_rejects_unknown_args() {
+    let trans = Trans::from_str("substring($A, endchar=-1)");
+    assert!(matches!(trans, Err(ParseTransError::InvalidArg(_))));
+  }
+
+  #[test]
   fn test_parse_convert() {
     let convert = Trans::from_str(CONVERT_CASE).expect("should parse convert");
     let Trans::Convert(convert) = convert else {
