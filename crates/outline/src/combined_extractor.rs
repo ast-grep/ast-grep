@@ -213,6 +213,7 @@ impl<L: Language> CombinedExtractors<L> {
   where
     L: LanguageExt,
   {
+    let mut scope_guard = false;
     for matcher in self.item_matchers_for_kind(node.kind_id()) {
       match matcher {
         ItemMatcher::Extract(idx) => {
@@ -223,12 +224,12 @@ impl<L: Language> CombinedExtractors<L> {
         }
         ItemMatcher::ScopeGuard(idx) => {
           if self.item_scope_guards[*idx].match_node(node).is_some() {
-            return Some(ItemMatch::ScopeGuard);
+            scope_guard = true;
           }
         }
       }
     }
-    None
+    scope_guard.then_some(ItemMatch::ScopeGuard)
   }
 }
 
@@ -401,6 +402,7 @@ fn member_index_by_parent<L: Language>(
 mod tests {
   use super::*;
   use crate::extractor::parse_outline_rules;
+  use crate::model::SymbolType;
   use crate::options::{OutlineEntryDetail, OutlineExtractorOptions, OutlineFlagFilter};
   use ast_grep_core::tree_sitter::LanguageExt;
   use ast_grep_language::SupportLang;
@@ -715,6 +717,42 @@ signature: $NAME()
     assert_eq!(items[0].entry.name, "Box");
     assert!(items[0].entry.signature.is_empty());
     assert!(items[0].members.is_empty());
+  }
+
+  #[test]
+  fn active_extractor_takes_precedence_over_scope_guard_on_same_node() {
+    let extractors = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-pruned-function
+language: TypeScript
+role: item
+symbolType: function
+rule:
+  pattern: function $NAME() {}
+name: $NAME
+---
+id: ts-retained-function
+language: TypeScript
+role: item
+symbolType: method
+rule:
+  pattern: function $NAME() {}
+name: $NAME
+"#,
+    )
+    .expect("extractors should deserialize");
+    let options = OutlineExtractorOptions {
+      symbol_types: Some(vec![SymbolType::Method]),
+      ..Default::default()
+    };
+    let combined = CombinedExtractors::try_from_rules(extractors, options, &Default::default())
+      .expect("extractors should parse");
+    let grep = SupportLang::TypeScript.ast_grep("function kept() {}");
+
+    let items = combined.extract(grep.root()).collect::<Vec<_>>();
+
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0].entry.name, "kept");
   }
 
   #[test]

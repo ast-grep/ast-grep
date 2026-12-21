@@ -369,6 +369,7 @@ rule:
     - inside:
         all:
           - kind: lexical_declaration
+          - regex: '^const\b'
           - inside:
               kind: program
               stopBy: neighbor
@@ -448,6 +449,7 @@ rule:
     - inside:
         all:
           - kind: lexical_declaration
+          - regex: '^let\b'
           - inside:
               kind: program
               stopBy: neighbor
@@ -912,6 +914,7 @@ rule:
     - inside:
         all:
           - kind: lexical_declaration
+          - regex: '^const\b'
           - inside:
               kind: program
               stopBy: neighbor
@@ -991,6 +994,7 @@ rule:
     - inside:
         all:
           - kind: lexical_declaration
+          - regex: '^let\b'
           - inside:
               kind: program
               stopBy: neighbor

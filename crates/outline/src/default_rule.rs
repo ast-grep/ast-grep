@@ -997,6 +997,159 @@ class Service:
   }
 
   #[test]
+  fn typescript_variable_filter_keeps_typed_lets_and_guards_nested_scopes() {
+    let combined = combined_for_lang(
+      SupportLang::TypeScript,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Variable]),
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::TypeScript.ast_grep(
+      r#"
+const constant: number = 1;
+let variable: number = 2;
+let untyped = 3;
+
+function container() {
+  let local: number = 4;
+}
+
+class Service {
+  method() {
+    let nested: number = 5;
+  }
+}
+"#,
+    );
+
+    let names = combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["variable", "untyped"]);
+  }
+
+  #[test]
+  fn tsx_variable_filter_keeps_typed_lets_and_guards_nested_scopes() {
+    let combined = combined_for_lang(
+      SupportLang::Tsx,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Variable]),
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::Tsx.ast_grep(
+      r#"
+const constant: number = 1;
+let variable: number = 2;
+let untyped = 3;
+
+function Container() {
+  let local: number = 4;
+  return null;
+}
+
+const Component = () => {
+  let nested: number = 5;
+  return null;
+};
+
+class Service {
+  method() {
+    let methodLocal: number = 6;
+  }
+}
+"#,
+    );
+
+    let names = combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["variable", "untyped"]);
+  }
+
+  #[test]
+  fn c_type_definition_filters_keep_top_level_types_and_hide_nested_scopes() {
+    let source = r#"
+typedef struct Config { int value; } Config;
+typedef union Value { int data; } Value;
+typedef enum Mode { Fast, Slow } Mode;
+
+int count;
+
+int helper(int value) {
+  struct Local { int x; } local;
+  enum Inner { A } inner;
+  return value;
+}
+"#;
+    let struct_combined = combined_for_lang(
+      SupportLang::C,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Struct]),
+        ..Default::default()
+      },
+    );
+    let grep = SupportLang::C.ast_grep(source);
+    let structs = struct_combined.extract(grep.root()).collect::<Vec<_>>();
+    let struct_names = structs
+      .iter()
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(struct_names, vec!["Config", "Value"]);
+    assert_eq!(
+      structs
+        .iter()
+        .map(|item| {
+          item
+            .members
+            .iter()
+            .map(|member| member.entry.name.to_string())
+            .collect::<Vec<_>>()
+        })
+        .collect::<Vec<_>>(),
+      vec![vec!["value"], vec!["data"]]
+    );
+
+    let enum_combined = combined_for_lang(
+      SupportLang::C,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Enum]),
+        ..Default::default()
+      },
+    );
+    let enums = enum_combined.extract(grep.root()).collect::<Vec<_>>();
+    let enum_names = enums
+      .iter()
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(enum_names, vec!["Mode"]);
+    assert_eq!(
+      enums[0]
+        .members
+        .iter()
+        .map(|member| member.entry.name.to_string())
+        .collect::<Vec<_>>(),
+      vec!["Fast", "Slow"]
+    );
+
+    let function_combined = combined_for_lang(
+      SupportLang::C,
+      OutlineExtractorOptions {
+        symbol_types: Some(vec![SymbolType::Function]),
+        ..Default::default()
+      },
+    );
+    let functions = function_combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.to_string())
+      .collect::<Vec<_>>();
+    assert_eq!(functions, vec!["helper"]);
+  }
+
+  #[test]
   fn python_class_filter_keeps_nested_classes_out_of_top_level() {
     let combined = combined_for_lang(
       SupportLang::Python,
