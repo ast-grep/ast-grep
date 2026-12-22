@@ -59,7 +59,8 @@ impl Rewrite<MetaVariable> {
       .filter_map(|id| rewriters.get(id)) // NOTE: rewriter must be defined
       .collect();
     let mut edits = find_and_make_edits(nodes, &rules, ctx);
-    // expandStart/expandEnd can reach siblings outside of the source
+    // a rewriter can match or expand to siblings outside of the source
+    edits.retain(|e| e.position < end && e.position + e.deleted_length > start);
     for edit in &mut edits {
       let edit_end = (edit.position + edit.deleted_length).clamp(start, end);
       edit.position = edit.position.clamp(start, end);
@@ -392,15 +393,15 @@ fix: $D
   }
 
   #[test]
-  fn test_rewrite_match_after_source_with_join_by() {
+  fn test_rewrite_match_after_source() {
     let rewrite = Rewrite {
       source: "$A".into(),
       rewriters: str_vec!["re"],
-      join_by: Some(", ".into()),
+      join_by: None,
     };
     let reg = make_rewriters(&["{id: re, rule: {precedes: {kind: number, stopBy: end}}, fix: x}"]);
     let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($A, $B)", reg);
-    assert_eq!(ret, "x");
+    assert_eq!(ret, "1");
   }
 
   fn compute_rewritten(
