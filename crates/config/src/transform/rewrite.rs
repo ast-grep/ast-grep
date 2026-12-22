@@ -60,7 +60,12 @@ impl Rewrite<MetaVariable> {
       .collect();
     let mut edits = find_and_make_edits(nodes, &rules, ctx);
     // a rewriter can match or expand to siblings outside of the source
-    edits.retain(|e| e.position < end && e.position + e.deleted_length > start);
+    edits.retain(|e| {
+      let edit_end = e.position + e.deleted_length;
+      // an empty node, e.g. an empty file, is inside when it touches the source
+      let touches = e.position <= end && edit_end >= start;
+      touches && (e.deleted_length == 0 || (e.position < end && edit_end > start))
+    });
     for edit in &mut edits {
       let edit_end = (edit.position + edit.deleted_length).clamp(start, end);
       edit.position = edit.position.clamp(start, end);
@@ -402,6 +407,18 @@ fix: $D
     let reg = make_rewriters(&["{id: re, rule: {precedes: {kind: number, stopBy: end}}, fix: x}"]);
     let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($A, $B)", reg);
     assert_eq!(ret, "1");
+  }
+
+  #[test]
+  fn test_rewrite_empty_source() {
+    let rewrite = Rewrite {
+      source: "$A".into(),
+      rewriters: str_vec!["re"],
+      join_by: None,
+    };
+    let reg = make_rewriters(&["{id: re, rule: {regex: '^$'}, fix: x}"]);
+    let ret = apply_transformation(rewrite, "", "$A", reg);
+    assert_eq!(ret, "x");
   }
 
   fn compute_rewritten(
