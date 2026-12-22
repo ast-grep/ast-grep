@@ -57,7 +57,14 @@ impl Rewrite<MetaVariable> {
       .iter()
       .filter_map(|id| rewriters.get(id)) // NOTE: rewriter must be defined
       .collect();
-    let edits = find_and_make_edits(nodes, &rules, ctx);
+    let mut edits = find_and_make_edits(nodes, &rules, ctx);
+    // expandStart/expandEnd can reach siblings outside of the source
+    let end = start + bytes.len();
+    for edit in &mut edits {
+      let edit_end = (edit.position + edit.deleted_length).min(end);
+      edit.position = edit.position.max(start);
+      edit.deleted_length = edit_end - edit.position;
+    }
     let rewritten = if let Some(joiner) = &self.join_by {
       let mut ret = vec![];
       let mut edits = edits.into_iter();
@@ -340,6 +347,48 @@ fix: $D
     let reg = make_rewriter_reg(&["{id: re, rule: {pattern: $B}, fix: '$B == $C'}"], vars);
     let ret = apply_transformation(rewrite, "[1, 2]", "[$A, $C]", reg);
     assert_eq!(ret, "1 == 2");
+  }
+
+  #[test]
+  fn test_rewrite_expand_start_outside_source() {
+    let rewrite = Rewrite {
+      source: "$B".into(),
+      rewriters: str_vec!["drop"],
+      join_by: None,
+    };
+    let reg = make_rewriters(&[
+      "{id: drop, rule: {pattern: '$X'}, fix: {template: '', expandStart: {regex: '^,$', stopBy: neighbor}}}",
+    ]);
+    let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($A, $B)", reg);
+    assert_eq!(ret, "");
+  }
+
+  #[test]
+  fn test_rewrite_expand_end_outside_source() {
+    let rewrite = Rewrite {
+      source: "$A".into(),
+      rewriters: str_vec!["drop"],
+      join_by: None,
+    };
+    let reg = make_rewriters(&[
+      "{id: drop, rule: {pattern: '$X'}, fix: {template: '', expandEnd: {regex: '^,$', stopBy: neighbor}}}",
+    ]);
+    let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($A, $B)", reg);
+    assert_eq!(ret, "");
+  }
+
+  #[test]
+  fn test_rewrite_expand_outside_source_with_join_by() {
+    let rewrite = Rewrite {
+      source: "$$$ARGS".into(),
+      rewriters: str_vec!["drop"],
+      join_by: Some(", ".into()),
+    };
+    let reg = make_rewriters(&[
+      "{id: drop, rule: {pattern: '1'}, fix: {template: 'x', expandStart: {regex: '^\\($', stopBy: neighbor}}}",
+    ]);
+    let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($$$ARGS)", reg);
+    assert_eq!(ret, "x");
   }
 
   fn compute_rewritten(
