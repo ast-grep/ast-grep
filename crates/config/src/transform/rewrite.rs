@@ -51,6 +51,7 @@ impl Rewrite<MetaVariable> {
     }
     let rewriters = ctx.rewriters;
     let start = nodes[0].range().start;
+    let end = nodes[nodes.len() - 1].range().end;
     let bytes = ctx.env.get_var_bytes(var)?;
     let rules: Vec<_> = self
       .rewriters
@@ -59,10 +60,9 @@ impl Rewrite<MetaVariable> {
       .collect();
     let mut edits = find_and_make_edits(nodes, &rules, ctx);
     // expandStart/expandEnd can reach siblings outside of the source
-    let end = start + bytes.len();
     for edit in &mut edits {
-      let edit_end = (edit.position + edit.deleted_length).min(end);
-      edit.position = edit.position.max(start);
+      let edit_end = (edit.position + edit.deleted_length).clamp(start, end);
+      edit.position = edit.position.clamp(start, end);
       edit.deleted_length = edit_end - edit.position;
     }
     let rewritten = if let Some(joiner) = &self.join_by {
@@ -388,6 +388,18 @@ fix: $D
       "{id: drop, rule: {pattern: '1'}, fix: {template: 'x', expandStart: {regex: '^\\($', stopBy: neighbor}}}",
     ]);
     let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($$$ARGS)", reg);
+    assert_eq!(ret, "x");
+  }
+
+  #[test]
+  fn test_rewrite_match_after_source_with_join_by() {
+    let rewrite = Rewrite {
+      source: "$A".into(),
+      rewriters: str_vec!["re"],
+      join_by: Some(", ".into()),
+    };
+    let reg = make_rewriters(&["{id: re, rule: {precedes: {kind: number, stopBy: end}}, fix: x}"]);
+    let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($A, $B)", reg);
     assert_eq!(ret, "x");
   }
 
