@@ -345,3 +345,31 @@ declare abstract class Local {}
     );
   }
 }
+
+#[test]
+fn extracts_generator_functions() {
+  for lang in [SupportLang::TypeScript, SupportLang::Tsx] {
+    common::assert_outline_snapshot(
+      lang,
+      TYPESCRIPT_RULES,
+      r#"
+function* watchUser() {}
+
+export function* fetchUser(id: string) {
+  function mapUser(user: User) {}
+  yield call(mapUser, id);
+}
+
+export async function* pages() {}
+
+export default function* rootSaga() {}
+"#,
+      r#"
+- Function item private watchUser
+- Function item exported fetchUser
+- Function item exported pages
+- Function item exported rootSaga
+"#,
+    );
+  }
+}
