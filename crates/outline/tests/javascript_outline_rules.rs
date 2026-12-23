@@ -120,3 +120,29 @@ export class Service {
 "#,
   );
 }
+
+#[test]
+fn extracts_javascript_generator_functions() {
+  common::assert_outline_snapshot(
+    SupportLang::JavaScript,
+    JAVASCRIPT_RULES,
+    r#"
+function* watchUser() {}
+
+export function* fetchUser(id) {
+  function mapUser(user) {}
+  yield call(mapUser, id);
+}
+
+export async function* pages() {}
+
+export default function* rootSaga() {}
+"#,
+    r#"
+- Function item private watchUser
+- Function item exported fetchUser
+- Function item exported pages
+- Function item exported rootSaga
+"#,
+  );
+}

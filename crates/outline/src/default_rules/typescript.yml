@@ -129,7 +129,9 @@ rule:
   kind: export_statement
   has:
     field: declaration
-    kind: function_declaration
+    any:
+      - kind: function_declaration
+      - kind: generator_function_declaration
     has:
       field: name
       pattern: $NAME
@@ -141,7 +143,9 @@ language: TypeScript
 role: item
 symbolType: function
 rule:
-  kind: function_declaration
+  any:
+    - kind: function_declaration
+    - kind: generator_function_declaration
   has:
     field: name
     pattern: $NAME
@@ -672,7 +676,9 @@ rule:
   kind: export_statement
   has:
     field: declaration
-    kind: function_declaration
+    any:
+      - kind: function_declaration
+      - kind: generator_function_declaration
     has:
       field: name
       pattern: $NAME
@@ -684,7 +690,9 @@ language: Tsx
 role: item
 symbolType: function
 rule:
-  kind: function_declaration
+  any:
+    - kind: function_declaration
+    - kind: generator_function_declaration
   has:
     field: name
     pattern: $NAME
