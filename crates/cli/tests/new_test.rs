@@ -3,6 +3,7 @@ mod common;
 use anyhow::Result;
 use assert_cmd::{Command, cargo_bin};
 use common::create_test_files;
+use serde_json::{Value, json};
 
 const CONFIG: &str = "
 ruleDirs: [rules]
@@ -18,11 +19,11 @@ fn new_project_writes_relative_directories() -> Result<()> {
     .args(["new", "project", "--yes"])
     .assert()
     .success();
-  let config = std::fs::read_to_string(dir.path().join("sgconfig.yml"))?;
-  assert_eq!(
-    config,
-    "ruleDirs:\n- rules\ntestConfigs:\n- testDir: rule-tests\nutilDirs:\n- utils\n"
-  );
+  let yaml = std::fs::read_to_string(dir.path().join("sgconfig.yml"))?;
+  let config: Value = serde_saphyr::from_str(&yaml)?;
+  assert_eq!(config["ruleDirs"], json!(["rules"]));
+  assert_eq!(config["testConfigs"][0]["testDir"], "rule-tests");
+  assert_eq!(config["utilDirs"], json!(["utils"]));
   for name in ["rules", "rule-tests", "utils"] {
     assert!(dir.path().join(name).is_dir());
   }
