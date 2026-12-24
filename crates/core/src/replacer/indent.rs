@@ -129,6 +129,12 @@ fn get_carriage_return<C: Content>() -> C::Underlying {
   C::decode_str("\r")[0].clone()
 }
 
+/// A line with nothing but spaces. It keeps its content when lines are de-indented and re-indented.
+fn is_blank<C: Content>(line: &[C::Underlying]) -> bool {
+  let (space, carriage_return) = (get_space::<C>(), get_carriage_return::<C>());
+  line.iter().all(|c| *c == space || *c == carriage_return)
+}
+
 const MAX_LOOK_AHEAD: usize = 512;
 
 /// Represents how we de-indent matched meta var.
@@ -209,11 +215,12 @@ where
     ret.extend(line.iter().cloned());
   };
   let new_line = get_new_line::<C>();
-  let carriage_return = get_carriage_return::<C>();
-  for line in lines {
+  let mut lines = lines.peekable();
+  while let Some(line) = lines.next() {
     ret.push(new_line.clone());
     // blank lines never get indent, otherwise they will have trailing spaces
-    if !line.is_empty() && *line != [carriage_return.clone()] {
+    // the last line does, because the template can have more text after it
+    if lines.peek().is_none() || !is_blank::<C>(line) {
       ret.extend(leading.clone());
     }
     ret.extend(line.iter().cloned());
@@ -253,13 +260,14 @@ pub fn get_indent_at_offset<C: Content>(src: &[C::Underlying]) -> usize {
 fn remove_indent<C: Content>(indent: usize, src: &[C::Underlying]) -> Vec<C::Underlying> {
   let indentation: Vec<_> = std::iter::repeat_n(get_space::<C>(), indent).collect();
   let new_line = get_new_line::<C>();
-  let lines: Vec<_> = src
-    .split(|b| *b == new_line)
-    .map(|line| match line.strip_prefix(&*indentation) {
-      Some(stripped) => stripped,
-      None => line,
-    })
-    .collect();
+  let mut lines: Vec<_> = src.split(|b| *b == new_line).collect();
+  let last = lines.len() - 1;
+  for (i, line) in lines.iter_mut().enumerate() {
+    // same lines as in indent_lines_impl
+    if i == last || !is_blank::<C>(line) {
+      *line = line.strip_prefix(&*indentation).unwrap_or(line);
+    }
+  }
   lines.join(&new_line).to_vec()
 }
 
@@ -438,5 +446,19 @@ pass
     let inserted = "def abc():\r\n  a\r\n\r\n  pass";
     let actual = test_replace_with_indent(target, 2, inserted);
     assert_eq!(actual, "def abc():\r\n    a\r\n\r\n    pass");
+  }
+
+  #[test]
+  fn test_last_line_is_indented() {
+    let actual = test_replace_with_indent("  ", 2, "check()\n");
+    assert_eq!(actual, "check()\n  ");
+    test_deindent_last_line("  a(\n  ", "a(\n");
+  }
+
+  fn test_deindent_last_line(source: &str, expected: &str) {
+    let source = source.to_string();
+    let extracted = extract_with_deindent(&source, 2..source.len());
+    let actual = indent_lines::<String>(0, extracted);
+    assert_eq!(std::str::from_utf8(&actual).unwrap(), expected);
   }
 }

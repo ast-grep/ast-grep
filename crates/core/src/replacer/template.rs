@@ -229,6 +229,17 @@ if (true) {
     assert_eq!(src.root().text(), expect);
   }
 
+  #[test]
+  fn test_replace_with_itself_keeps_spaces_in_blank_line() {
+    for blank in ["", " ", "  ", "    ", "      "] {
+      let src = format!("if (true) {{\n  test(() => {{\n    a()\n{blank}\n    b()\n  }})\n}}");
+      let mut root = Tsx.ast_grep(&src);
+      let pattern = Pattern::new("test($B)", Tsx);
+      assert!(root.replace(pattern, "test($B)").expect("should replace"));
+      assert_eq!(root.root().text(), src);
+    }
+  }
+
   fn test_str_replace(replacer: &str, vars: &[(&str, &str)], expected: &str) {
     let mut env = MetaVarEnv::new();
     let roots: Vec<_> = vars.iter().map(|(v, p)| (v, Tsx.ast_grep(p))).collect();
