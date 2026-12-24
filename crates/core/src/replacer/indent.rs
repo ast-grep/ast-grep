@@ -125,6 +125,10 @@ fn get_space<C: Content>() -> C::Underlying {
   C::decode_str(" ")[0].clone()
 }
 
+fn get_carriage_return<C: Content>() -> C::Underlying {
+  C::decode_str("\r")[0].clone()
+}
+
 const MAX_LOOK_AHEAD: usize = 512;
 
 /// Represents how we de-indent matched meta var.
@@ -205,9 +209,13 @@ where
     ret.extend(line.iter().cloned());
   };
   let new_line = get_new_line::<C>();
+  let carriage_return = get_carriage_return::<C>();
   for line in lines {
     ret.push(new_line.clone());
-    ret.extend(leading.clone());
+    // blank lines never get indent, otherwise they will have trailing spaces
+    if !line.is_empty() && *line != [carriage_return.clone()] {
+      ret.extend(leading.clone());
+    }
     ret.extend(line.iter().cloned());
   }
   ret
@@ -419,5 +427,16 @@ pass
     let inserted = "def abc():\n  pass";
     let actual = test_replace_with_indent(target, 6, inserted);
     assert_eq!(actual, "def abc():\n    pass");
+  }
+
+  #[test]
+  fn test_blank_line_not_indented() {
+    let target = "  ";
+    let inserted = "def abc():\n  a\n\n  pass";
+    let actual = test_replace_with_indent(target, 2, inserted);
+    assert_eq!(actual, "def abc():\n    a\n\n    pass");
+    let inserted = "def abc():\r\n  a\r\n\r\n  pass";
+    let actual = test_replace_with_indent(target, 2, inserted);
+    assert_eq!(actual, "def abc():\r\n    a\r\n\r\n    pass");
   }
 }

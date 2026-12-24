@@ -206,6 +206,29 @@ if (true) {
     assert_eq!(src.root().text(), expect);
   }
 
+  #[test]
+  fn test_replace_keeps_blank_line() {
+    let src = "if (true) {
+  test(() => {
+    a()
+
+    b()
+  })
+}";
+    let mut src = Tsx.ast_grep(src);
+    let pattern = Pattern::new("test($B)", Tsx);
+    let success = src.replace(pattern, "it($B)").expect("should replace");
+    assert!(success);
+    let expect = "if (true) {
+  it(() => {
+    a()
+
+    b()
+  })
+}";
+    assert_eq!(src.root().text(), expect);
+  }
+
   fn test_str_replace(replacer: &str, vars: &[(&str, &str)], expected: &str) {
     let mut env = MetaVarEnv::new();
     let roots: Vec<_> = vars.iter().map(|(v, p)| (v, Tsx.ast_grep(p))).collect();
