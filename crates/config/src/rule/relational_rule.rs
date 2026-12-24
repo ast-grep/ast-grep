@@ -156,6 +156,21 @@ impl Has {
     self.inner.verify_util()?;
     self.stop_by.verify_util()
   }
+
+  /// Search `node` and its descendants, without entering a node that matches `stop`.
+  // TODO: use Pre traversal to reduce stack allocation
+  fn find_until<'tree, D: Doc>(
+    &self,
+    node: Node<'tree, D>,
+    stop: &Rule,
+    env: &mut Cow<MetaVarEnv<'tree, D>>,
+  ) -> Option<Node<'tree, D>> {
+    let found = self.inner.match_node_with_env(node.clone(), env);
+    if found.is_some() || node.matches(stop) {
+      return found;
+    }
+    node.children().find_map(|n| self.find_until(n, stop, env))
+  }
 }
 
 impl Matcher for Has {
@@ -173,17 +188,7 @@ impl Matcher for Has {
           StopBy::End => nd
             .dfs()
             .find_map(|n| self.inner.match_node_with_env(n, env)),
-          StopBy::Rule(matcher) => {
-            // TODO: use Pre traversal to reduce stack allocation
-            self.inner.match_node_with_env(nd.clone(), env).or_else(|| {
-              if nd.matches(matcher) {
-                None
-              } else {
-                nd.children()
-                  .find_map(|n| self.inner.match_node_with_env(n, env))
-              }
-            })
-          }
+          StopBy::Rule(matcher) => self.find_until(nd, matcher, env),
         });
     }
     match &self.stop_by {
@@ -194,18 +199,9 @@ impl Matcher for Has {
         .dfs()
         .skip(1)
         .find_map(|n| self.inner.match_node_with_env(n, env)),
-      StopBy::Rule(matcher) => {
-        // TODO: use Pre traversal to reduce stack allocation
-        node.children().find_map(|n| {
-          self.inner.match_node_with_env(n.clone(), env).or_else(|| {
-            if n.matches(matcher) {
-              None
-            } else {
-              self.match_node_with_env(n, env)
-            }
-          })
-        })
-      }
+      StopBy::Rule(matcher) => node
+        .children()
+        .find_map(|n| self.find_until(n, matcher, env)),
     }
   }
 }
@@ -797,6 +793,36 @@ mod test {
     ]);
     test_found(&["<A b={2} />", "<A a={1} b={2} />"], &rule);
     test_not_found(&["<A a={1} b={3} />"], &rule);
+  }
+
+  #[test]
+  fn test_has_field_stop_by_rule() {
+    let has = Has {
+      stop_by: StopBy::Rule(Rule::Kind(KindMatcher::new("arrow_function", TS::Tsx))),
+      inner: Rule::Pattern(Pattern::new("target", TS::Tsx)),
+      field: TS::Tsx.field_to_id("value"),
+    };
+    let rule = o::All::new(vec![
+      Rule::Kind(KindMatcher::new("variable_declarator", TS::Tsx)),
+      Rule::Has(Box::new(has)),
+    ]);
+    test_found(
+      &[
+        "var a = target",
+        "var a = f(target)",
+        "var a = f(g(h(target)))",
+        "var a = f(() => 1, target)",
+      ],
+      &rule,
+    );
+    test_not_found(
+      &[
+        "var target = 1",
+        "var a = () => target",
+        "var a = f(g(() => h(target)))",
+      ],
+      &rule,
+    );
   }
 
   #[test]
