@@ -182,6 +182,7 @@ struct Mixed { int *(&make())(int); void *(*hook)(int inner()); int *((*cb))(int
 int *(X::*member())(int) { return &X::target; }
 int (X::plain)(int a) { return a; }
 struct Members { int *(X::*get())(int); int (X::*ptr)(int); };
+struct Siblings { int *a, *f(); int *g(), *b; int *h(), *i(); int c, j(); };
 "#,
     r#"
 - Function item exported pointer
@@ -206,6 +207,11 @@ struct Members { int *(X::*get())(int); int (X::*ptr)(int); };
 - Struct item exported Members
   - Method private get
   - Field private ptr
+- Struct item exported Siblings
+  - Field private a
+  - Field private b
+  - Method private h
+  - Method private j
 "#,
   );
 }

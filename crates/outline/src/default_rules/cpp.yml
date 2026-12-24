@@ -79,17 +79,22 @@ parentRuleIds: [cpp-class, cpp-struct]
 symbolType: method
 rule:
   kind: field_declaration
-  has:
-    field: declarator
-    any:
-      - matches: method
-      - has: { stopBy: { kind: parameter_list }, matches: method }
+  any:
+    - has: { field: declarator, matches: method }
+    # An outline has one entry per declaration: `int *a, *f();` stays the field `a`
+    - has: { field: declarator, has: { stopBy: { kind: parameter_list }, matches: method } }
+      not: { has: { field: declarator, not: { any: [{ matches: anyMethod }, { has: { stopBy: { kind: parameter_list }, matches: anyMethod } }] } } }
 utils:
   method:
     kind: function_declarator
     has:
       field: declarator
       pattern: $NAME
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
+  anyMethod:
+    kind: function_declarator
+    has:
+      field: declarator
       not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
 name: $NAME
 isPublic: false
