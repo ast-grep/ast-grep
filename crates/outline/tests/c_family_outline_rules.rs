@@ -140,3 +140,51 @@ int helper(int value) { return value; }
 "#,
   );
 }
+
+#[test]
+fn c_rules_extract_functions_returning_pointers() {
+  const RULES: &str = include_str!("../src/default_rules/c.yml");
+  common::assert_outline_snapshot(
+    SupportLang::C,
+    RULES,
+    r#"
+char *name(void) { char *local(void); return 0; }
+char **names(int (*callback)(void)) { return 0; }
+int (*handler(int id))(int) { return 0; }
+int (max)(int a, int b) { return a; }
+void *(*hook)(int);
+"#,
+    r#"
+- Function item exported name
+- Function item exported names
+- Function item exported handler
+- Function item exported (max)
+- Variable item exported hook
+"#,
+  );
+}
+
+#[test]
+fn cpp_rules_extract_functions_returning_pointers_and_references() {
+  const RULES: &str = include_str!("../src/default_rules/cpp.yml");
+  common::assert_outline_snapshot(
+    SupportLang::Cpp,
+    RULES,
+    r#"
+int *pointer() { return 0; }
+const int &Parser::reference() const { int *local(); return count; }
+class Parser { int *next(); Parser &operator=(const Parser &); int *ptr; int &ref; int (*callback)(int); void *(*alloc)(int); };
+"#,
+    r#"
+- Function item exported pointer
+- Function item exported Parser::reference
+- Class item exported Parser
+  - Method private next
+  - Method private operator=
+  - Field private ptr
+  - Field private ref
+  - Field private callback
+  - Field private alloc
+"#,
+  );
+}
