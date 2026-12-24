@@ -151,6 +151,7 @@ fn c_rules_extract_functions_returning_pointers() {
 char *name(void) { char *local(void); return 0; }
 char **names(int (*callback)(void)) { return 0; }
 int (*handler(int id))(int) { return 0; }
+int *((*factory(void)))(int) { return 0; }
 int (max)(int a, int b) { return a; }
 void *(*hook)(int);
 "#,
@@ -158,6 +159,7 @@ void *(*hook)(int);
 - Function item exported name
 - Function item exported names
 - Function item exported handler
+- Function item exported factory
 - Function item exported (max)
 - Variable item exported hook
 "#,
@@ -173,11 +175,15 @@ fn cpp_rules_extract_functions_returning_pointers_and_references() {
     r#"
 int *pointer() { return 0; }
 const int &Parser::reference() const { int *local(); return count; }
+int *(&factory())(int) { return target; }
 class Parser { int *next(); Parser &operator=(const Parser &); int *ptr; int &ref; int (*callback)(int); void *(*alloc)(int); };
+int *((*nested()))(int) { return 0; }
+struct Mixed { int *(&make())(int); void *(*hook)(int inner()); int *((*cb))(int); int (__stdcall *proc)(int); int *(((*deep())))(int); };
 "#,
     r#"
 - Function item exported pointer
 - Function item exported Parser::reference
+- Function item exported factory
 - Class item exported Parser
   - Method private next
   - Method private operator=
@@ -185,6 +191,13 @@ class Parser { int *next(); Parser &operator=(const Parser &); int *ptr; int &re
   - Field private ref
   - Field private callback
   - Field private alloc
+- Function item exported nested
+- Struct item exported Mixed
+  - Method private make
+  - Field private hook
+  - Field private cb
+  - Field private proc
+  - Method private deep
 "#,
   );
 }

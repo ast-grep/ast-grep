@@ -24,7 +24,7 @@ rule:
     has:
       field: declarator
       pattern: $NAME
-      not: { kind: parenthesized_declarator, has: { kind: pointer_declarator } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: "^[*&]" } }
 name: $NAME
 isExported: true
 ---
@@ -81,12 +81,16 @@ rule:
   kind: field_declaration
   has:
     field: declarator
-    stopBy: end
+    any:
+      - matches: method
+      - has: { stopBy: { kind: parameter_list }, matches: method }
+utils:
+  method:
     kind: function_declarator
     has:
       field: declarator
       pattern: $NAME
-      not: { kind: parenthesized_declarator, has: { kind: pointer_declarator } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: "^[*&]" } }
 name: $NAME
 isPublic: false
 ---
@@ -115,17 +119,19 @@ rule:
   kind: field_declaration
   has:
     field: declarator
-    stopBy: end
-    kind: field_identifier
-    pattern: $NAME
-  not:
+    any:
+      - { kind: field_identifier, pattern: $NAME }
+      - has: { stopBy: end, kind: field_identifier, pattern: $NAME }
+    not:
+      any:
+        - matches: method
+        - has: { stopBy: { kind: parameter_list }, matches: method }
+utils:
+  method:
+    kind: function_declarator
     has:
       field: declarator
-      stopBy: end
-      kind: function_declarator
-      has:
-        field: declarator
-        not: { kind: parenthesized_declarator, has: { kind: pointer_declarator } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: "^[*&]" } }
 name: $NAME
 isPublic: false
 ---
