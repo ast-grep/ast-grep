@@ -232,11 +232,7 @@ impl NthChild {
     }
   }
 
-  fn find_index<'t, D: Doc>(
-    &self,
-    node: &Node<'t, D>,
-    env: &mut Cow<MetaVarEnv<'t, D>>,
-  ) -> Option<usize> {
+  fn find_index<'t, D: Doc>(&self, node: &Node<'t, D>, env: &MetaVarEnv<'t, D>) -> Option<usize> {
     let parent = node.parent()?;
     //  only consider named children
     let mut children: Vec<_> = if let Some(rule) = &self.of_rule {
@@ -250,7 +246,7 @@ impl NthChild {
         .children()
         .filter(|n| n.is_named())
         .filter_map(|child| {
-          let mut probe = Cow::Borrowed(env.as_ref());
+          let mut probe = Cow::Borrowed(env);
           rule.match_node_with_env(child, &mut probe)
         })
         .collect()
@@ -261,16 +257,9 @@ impl NthChild {
     if self.reverse {
       children.reverse()
     }
-    let index = children
+    children
       .iter()
-      .position(|child| child.node_id() == node.node_id())?;
-    // Commit the *target* node's own ofRule bindings to the real env. ofRule
-    // metavars are part of `defined_vars` and may be referenced in fix /
-    // constraints; only the matched node's bindings are meaningful.
-    if let Some(rule) = &self.of_rule {
-      rule.match_node_with_env(node.clone(), env);
-    }
-    Some(index)
+      .position(|child| child.node_id() == node.node_id())
   }
   pub fn defined_vars(&self) -> HashSet<&str> {
     if let Some(rule) = &self.of_rule {
@@ -296,7 +285,17 @@ impl Matcher for NthChild {
     env: &mut Cow<MetaVarEnv<'tree, D>>,
   ) -> Option<Node<'tree, D>> {
     let index = self.find_index(&node, env)?;
-    self.position.is_matched(index).then_some(node)
+    if !self.position.is_matched(index) {
+      return None;
+    }
+    // Commit the *target* node's own ofRule bindings to the real env. ofRule
+    // metavars are part of `defined_vars` and may be referenced in fix /
+    // constraints; only the matched node's bindings are meaningful, so a node
+    // at another position must not leave any.
+    if let Some(rule) = &self.of_rule {
+      rule.match_node_with_env(node.clone(), env);
+    }
+    Some(node)
   }
   fn potential_kinds(&self) -> Option<BitSet> {
     let rule = self.of_rule.as_ref()?;
@@ -346,10 +345,10 @@ mod test {
       of_rule: rule.map(Box::new),
       reverse,
     };
-    let mut env = Cow::Owned(MetaVarEnv::new());
+    let env = Cow::Owned(MetaVarEnv::new());
     let grep = TS::Tsx.ast_grep("[1,2,3,4]");
     let node = grep.root().find("2").unwrap();
-    rule.find_index(&*node, &mut env)
+    rule.find_index(&*node, &env)
   }
 
   #[test]
@@ -542,5 +541,25 @@ mod test {
   fn test_verify_util() {
     let rule = deser(r"nthChild: { position: 2, ofRule: {pattern: '$A'} }");
     assert!(rule.verify_util().is_ok());
+  }
+  #[test]
+  fn test_rejected_position_does_not_leak_env() {
+    let root = TS::Tsx.ast_grep("var a = [(x + y), target]");
+    let root = root.root();
+    // `x` is tried first, but it is the second identifier from the end
+    let nth = "nthChild: { position: 1, reverse: true, ofRule: {kind: identifier, pattern: $S} }";
+    for has in [
+      "stopBy: end",
+      "field: value, stopBy: {kind: arrow_function}",
+    ] {
+      let kind = if has.starts_with("field") {
+        "variable_declarator"
+      } else {
+        "array"
+      };
+      let rule = deser(&format!("{{ kind: {kind}, has: {{ {has}, {nth} }} }}"));
+      let found = root.find(rule).expect("should find");
+      assert_eq!(found.get_env().get_match("S").expect("bound").text(), "y");
+    }
   }
 }
