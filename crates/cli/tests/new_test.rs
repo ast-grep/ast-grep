@@ -11,6 +11,25 @@ testConfigs:
 ";
 
 #[test]
+fn new_project_writes_relative_directories() -> Result<()> {
+  let dir = create_test_files([])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["new", "project", "--yes"])
+    .assert()
+    .success();
+  let config = std::fs::read_to_string(dir.path().join("sgconfig.yml"))?;
+  assert_eq!(
+    config,
+    "ruleDirs:\n- rules\ntestConfigs:\n- testDir: rule-tests\nutilDirs:\n- utils\n"
+  );
+  for name in ["rules", "rule-tests", "utils"] {
+    assert!(dir.path().join(name).is_dir());
+  }
+  Ok(())
+}
+
+#[test]
 fn new_test_uses_project_directory() -> Result<()> {
   let dir = create_test_files([
     ("sgconfig.yml", CONFIG),
