@@ -24,7 +24,7 @@ rule:
     has:
       field: declarator
       pattern: $NAME
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { any: [{ kind: parenthesized_declarator }, { kind: qualified_identifier }] } }, any: [{ kind: pointer_declarator }, { kind: reference_declarator }, { kind: pointer_type_declarator }] } }
 name: $NAME
 isExported: true
 ---
@@ -82,20 +82,29 @@ rule:
   any:
     - has: { field: declarator, matches: method }
     # An outline has one entry per declaration: `int *a, *f();` stays the field `a`
-    - has: { field: declarator, has: { stopBy: { kind: parameter_list }, matches: method } }
-      not: { has: { field: declarator, not: { any: [{ matches: anyMethod }, { has: { stopBy: { kind: parameter_list }, matches: anyMethod } }] } } }
+    - has: { field: declarator, has: { stopBy: { not: { matches: declarator } }, matches: method } }
+      not: { has: { field: declarator, not: { any: [{ matches: anyMethod }, { has: { stopBy: { not: { matches: declarator } }, matches: anyMethod } }] } } }
 utils:
+  declarator:
+    any:
+      - kind: function_declarator
+      - kind: pointer_declarator
+      - kind: reference_declarator
+      - kind: parenthesized_declarator
+      - kind: array_declarator
+      - kind: qualified_identifier
+      - kind: pointer_type_declarator
   method:
     kind: function_declarator
     has:
       field: declarator
       pattern: $NAME
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { any: [{ kind: parenthesized_declarator }, { kind: qualified_identifier }] } }, any: [{ kind: pointer_declarator }, { kind: reference_declarator }, { kind: pointer_type_declarator }] } }
   anyMethod:
     kind: function_declarator
     has:
       field: declarator
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { any: [{ kind: parenthesized_declarator }, { kind: qualified_identifier }] } }, any: [{ kind: pointer_declarator }, { kind: reference_declarator }, { kind: pointer_type_declarator }] } }
 name: $NAME
 isPublic: false
 ---
@@ -130,13 +139,22 @@ rule:
     not:
       any:
         - matches: method
-        - has: { stopBy: { kind: parameter_list }, matches: method }
+        - has: { stopBy: { not: { matches: declarator } }, matches: method }
 utils:
+  declarator:
+    any:
+      - kind: function_declarator
+      - kind: pointer_declarator
+      - kind: reference_declarator
+      - kind: parenthesized_declarator
+      - kind: array_declarator
+      - kind: qualified_identifier
+      - kind: pointer_type_declarator
   method:
     kind: function_declarator
     has:
       field: declarator
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { any: [{ kind: parenthesized_declarator }, { kind: qualified_identifier }] } }, any: [{ kind: pointer_declarator }, { kind: reference_declarator }, { kind: pointer_type_declarator }] } }
 name: $NAME
 isPublic: false
 ---

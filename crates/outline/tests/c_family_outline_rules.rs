@@ -183,6 +183,9 @@ int *(X::*member())(int) { return &X::target; }
 int (X::plain)(int a) { return a; }
 struct Members { int *(X::*get())(int); int (X::*ptr)(int); };
 struct Siblings { int *a, *f(); int *g(), *b; int *h(), *i(); int c, j(); };
+int *(X<void()>::*templated())(int) { return nullptr; }
+int (X /*::* */ ::commented)(int a) { return a; }
+struct Nested { int *(X<void()>::*get())(int); int *arr[sizeof([] { int hidden(); return 1; }())]; int *(*table)[2]; int *(*rows())[2]; };
 "#,
     r#"
 - Function item exported pointer
@@ -212,6 +215,13 @@ struct Siblings { int *a, *f(); int *g(), *b; int *h(), *i(); int c, j(); };
   - Field private b
   - Method private h
   - Method private j
+- Function item exported templated
+- Function item exported (X /*::* */ ::commented)
+- Struct item exported Nested
+  - Method private get
+  - Field private arr
+  - Field private table
+  - Method private rows
 "#,
   );
 }
