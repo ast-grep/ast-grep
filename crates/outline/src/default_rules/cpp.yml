@@ -24,7 +24,7 @@ rule:
     has:
       field: declarator
       pattern: $NAME
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: "^[*&]" } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
 name: $NAME
 isExported: true
 ---
@@ -90,7 +90,7 @@ utils:
     has:
       field: declarator
       pattern: $NAME
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: "^[*&]" } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
 name: $NAME
 isPublic: false
 ---
@@ -131,7 +131,7 @@ utils:
     kind: function_declarator
     has:
       field: declarator
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: "^[*&]" } }
+      not: { kind: parenthesized_declarator, has: { stopBy: { not: { kind: parenthesized_declarator } }, regex: '^([^()]*::)?\s*[*&]' } }
 name: $NAME
 isPublic: false
 ---

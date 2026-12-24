@@ -179,6 +179,9 @@ int *(&factory())(int) { return target; }
 class Parser { int *next(); Parser &operator=(const Parser &); int *ptr; int &ref; int (*callback)(int); void *(*alloc)(int); };
 int *((*nested()))(int) { return 0; }
 struct Mixed { int *(&make())(int); void *(*hook)(int inner()); int *((*cb))(int); int (__stdcall *proc)(int); int *(((*deep())))(int); };
+int *(X::*member())(int) { return &X::target; }
+int (X::plain)(int a) { return a; }
+struct Members { int *(X::*get())(int); int (X::*ptr)(int); };
 "#,
     r#"
 - Function item exported pointer
@@ -198,6 +201,11 @@ struct Mixed { int *(&make())(int); void *(*hook)(int inner()); int *((*cb))(int
   - Field private cb
   - Field private proc
   - Method private deep
+- Function item exported member
+- Function item exported (X::plain)
+- Struct item exported Members
+  - Method private get
+  - Field private ptr
 "#,
   );
 }
