@@ -435,6 +435,7 @@ fn open_in_editor(path: &Path, start_line: usize) -> Result<()> {
 #[cfg(test)]
 mod test {
   use super::*;
+  use crate::print::ColorArg;
   use ast_grep_config::{Fixer, GlobalRules, from_yaml_string};
   use ast_grep_core::tree_sitter::{StrDoc, Visitor};
   use ast_grep_core::{AstGrep, Matcher};
@@ -526,6 +527,32 @@ fix: ($B, lifecycle.update(['$A']))",
     );
     let ret = apply_rewrite(diffs);
     assert_eq!("\n\n\n1", ret);
+  }
+
+  #[test]
+  fn test_diff_is_printed_unless_all_accepted() {
+    let root = AstGrep::new("Some(1)", SupportLang::TypeScript.into());
+    let rule = make_rule("rule: {pattern: Some($A)}\nfix: Other($A)");
+    let path = Path::new("a.ts");
+    let has_new_code = |diffs: &Diffs<Buffer>| {
+      let display = diffs.contents[0][0].display.as_slice();
+      String::from_utf8_lossy(display).contains("Other(1)")
+    };
+    for accept_all in [false, true] {
+      let inner = ColoredPrinter::stdout(ColorArg::Never);
+      let printer = InteractivePrinter::new(inner, accept_all, false).unwrap();
+      let processor = printer.get_processor();
+      let matched = root.root().find(&rule.matcher).unwrap();
+      let diff = Diff::generate(matched, &rule.matcher, &rule.fixer[0]);
+      for payload in [
+        processor.print_diffs(vec![diff.clone()], path),
+        processor.print_rule_diffs(vec![(diff, &rule)], path),
+      ] {
+        assert!(
+          matches!(&payload, Ok(InteractivePayload::Diffs(d)) if has_new_code(d) != accept_all)
+        );
+      }
+    }
   }
 
   fn test_open_editor_respect_editor_env() {
