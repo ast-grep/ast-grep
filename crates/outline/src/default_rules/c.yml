@@ -19,10 +19,16 @@ rule:
   kind: function_definition
   has:
     field: declarator
+    stopBy: end
     kind: function_declarator
     has:
       field: declarator
       pattern: $NAME
+      not:
+        kind: parenthesized_declarator
+        has:
+          stopBy: { not: { kind: parenthesized_declarator } }
+          kind: pointer_declarator
 name: $NAME
 isExported: true
 ---
