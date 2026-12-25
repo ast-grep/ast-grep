@@ -312,8 +312,8 @@ impl ReferentRule {
     match &self.format {
       ReferentFormat::Args(_) | ReferentFormat::Param => true,
       ReferentFormat::IdRef => self
-        .eval_local(|r| r.may_match(source))
-        .or_else(|| self.eval_global(|r| r.may_match(source)))
+        .eval_local(|r| r.may_match_impl(source, /* follow_utils */ false))
+        .or_else(|| self.eval_global(|r| r.may_match_impl(source, /* follow_utils */ false)))
         .unwrap_or(true),
     }
   }

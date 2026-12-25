@@ -278,17 +278,16 @@ impl Rule {
     self.may_match_impl(source, true)
   }
 
-  // only relational rules can use a util recursively, so utils are not followed inside them
+  // utils are not followed inside other utils: they can be recursive, or repeat exponentially
   fn may_match_impl(&self, source: &str, follow_utils: bool) -> bool {
     let may_match = |rule: &Rule| rule.may_match_impl(source, follow_utils);
-    let related_may_match = |rule: &Rule| rule.may_match_impl(source, false);
     match self {
       Rule::Pattern(p) => p.may_match(source),
       Rule::Regex(r) => r.may_match(source),
-      Rule::Has(c) => related_may_match(&c.inner),
-      Rule::Inside(p) => related_may_match(&p.outer),
-      Rule::Precedes(f) => related_may_match(&f.later),
-      Rule::Follows(f) => related_may_match(&f.former),
+      Rule::Has(c) => may_match(&c.inner),
+      Rule::Inside(p) => may_match(&p.outer),
+      Rule::Precedes(f) => may_match(&f.later),
+      Rule::Follows(f) => may_match(&f.former),
       Rule::All(sub) => sub.inner().iter().all(may_match),
       Rule::Any(sub) => sub.inner().iter().any(may_match),
       Rule::Matches(rule) => !follow_utils || rule.may_match(source),
@@ -729,9 +728,13 @@ inside:
   fn test_may_match() {
     let utils = r"
 local: { regex: ^foo$ }
+nested: { matches: local }
 recursive: { any: [{ regex: ^foo$ }, { has: { matches: recursive } }] }";
     let utils = from_str(utils).expect("cannot parse utils");
-    let globals = "[{ id: wrap, language: Tsx, arguments: [BODY], rule: { matches: BODY } }]";
+    let globals = r"
+- { id: wrap, language: Tsx, arguments: [BODY], rule: { matches: BODY } }
+- { id: global, language: Tsx, rule: { regex: ^foo$ } }
+- { id: global-recursive, language: Tsx, rule: { any: [{ regex: ^foo$ }, { has: { matches: global-recursive } }] } }";
     let globals = from_str(globals).expect("cannot parse global utils");
     let globals = DeserializeEnv::<TypeScript>::parse_global_utils(globals).expect("valid utils");
     let env = DeserializeEnv::new(TypeScript::Tsx).with_globals(&globals);
@@ -751,6 +754,8 @@ recursive: { any: [{ regex: ^foo$ }, { has: { matches: recursive } }] }";
       "all: [{ kind: number }, { regex: ^foo$ }]",
       "any: [{ regex: ^foo$ }, { regex: ^FOO$ }]",
       "matches: local",
+      "matches: global",
+      "has: { matches: local }",
     ] {
       assert!(may_match(rule, "foo(1)"), "{rule}");
       assert!(!may_match(rule, "bar(1)"), "{rule}");
@@ -763,6 +768,9 @@ recursive: { any: [{ regex: ^foo$ }, { has: { matches: recursive } }] }";
       "not: { regex: ^foo$ }",
       "any: [{ regex: ^foo$ }, { kind: number }]",
       "matches: recursive",
+      "matches: global-recursive",
+      // utils inside utils are not followed, they can repeat exponentially
+      "matches: nested",
       // the text of the arguments is not looked for
       "matches: { wrap: { BODY: { regex: ^foo$ } } }",
       // the text of unnamed nodes like `=>` is not compared
