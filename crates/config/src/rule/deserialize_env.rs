@@ -8,9 +8,11 @@ use crate::transform::Trans;
 use ast_grep_core::meta_var::MetaVariable;
 
 use ast_grep_core::language::Language;
+use ast_grep_core::matcher::{RegexMatcher, RegexMatcherError};
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
@@ -66,6 +68,8 @@ pub struct DeserializeEnv<L: Language> {
   pub(crate) registration: RuleRegistration,
   /// current rules' language
   pub(crate) lang: L,
+  /// regexes compiled so far: a rule often repeats the same one in several branches
+  regexes: RefCell<HashMap<String, RegexMatcher>>,
 }
 
 trait DependentRule: Sized {
@@ -199,14 +203,15 @@ fn visit_dependent_rule_ids_with_params<'a, T: DependentRule>(
 
 impl<L: Language> DeserializeEnv<L> {
   pub fn new(lang: L) -> Self {
-    Self {
-      registration: Default::default(),
-      lang,
-    }
+    Self::from_registration(lang, Default::default())
   }
 
   pub(crate) fn from_registration(lang: L, registration: RuleRegistration) -> Self {
-    Self { registration, lang }
+    Self {
+      registration,
+      lang,
+      regexes: Default::default(),
+    }
   }
 
   /// register utils rule in the DeserializeEnv for later usage.
@@ -257,6 +262,15 @@ impl<L: Language> DeserializeEnv<L> {
     rule::deserialize_rule(serialized, self)
   }
 
+  pub(crate) fn compile_regex(&self, text: String) -> Result<RegexMatcher, RegexMatcherError> {
+    if let Some(regex) = self.regexes.borrow().get(&text) {
+      return Ok(regex.clone());
+    }
+    let regex = RegexMatcher::try_new(&text)?;
+    self.regexes.borrow_mut().insert(text, regex.clone());
+    Ok(regex)
+  }
+
   pub(crate) fn get_transform_order<'a>(
     &self,
     trans: &'a HashMap<String, Trans<MetaVariable>>,
@@ -267,7 +281,7 @@ impl<L: Language> DeserializeEnv<L> {
   pub fn with_globals(self, globals: &GlobalRules) -> Self {
     Self {
       registration: RuleRegistration::from_globals(globals, None),
-      lang: self.lang,
+      ..self
     }
   }
 }
@@ -328,6 +342,24 @@ member-name:
       let (rule, _env) = get_dependent_utils()?;
       assert!(rule.potential_kinds().is_some());
     }
+    Ok(())
+  }
+
+  #[test]
+  fn test_reuse_compiled_regex() -> Result<()> {
+    let env = DeserializeEnv::new(TypeScript::Tsx);
+    env.deserialize_rule(from_str("regex: foo").unwrap())?;
+    // swap the compiled regex to see if the next rule reuses it
+    let regex = RegexMatcher::try_new("bar").unwrap();
+    assert!(
+      env
+        .regexes
+        .borrow_mut()
+        .insert("foo".into(), regex)
+        .is_some()
+    );
+    let rule = env.deserialize_rule(from_str("regex: foo").unwrap())?;
+    assert!(TypeScript::Tsx.ast_grep("bar").root().find(rule).is_some());
     Ok(())
   }
 

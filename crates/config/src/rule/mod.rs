@@ -510,7 +510,7 @@ fn deserialze_atomic_rule<L: Language>(
     rules.push(rule);
   }
   if let Some(regex) = atomic.regex {
-    rules.push(R::Regex(RegexMatcher::try_new(&regex)?));
+    rules.push(R::Regex(env.compile_regex(regex)?));
   }
   if let Some(nth_child) = atomic.nth_child {
     rules.push(R::NthChild(NthChild::try_new(nth_child, env)?));
