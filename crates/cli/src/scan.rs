@@ -264,9 +264,11 @@ impl PathWorker for ScanWithConfig {
     processor: &P::Processor,
   ) -> Result<Vec<P::Processed>> {
     let items = filter_file_rule(path, &self.configs, &self.trace)?;
+    let interactive = self.arg.output.needs_interactive();
     let mut error_count = 0usize;
+    let mut diffs = vec![];
     let mut ret = vec![];
-    for grep in items {
+    for grep in &items {
       let file_content = grep.source();
       // use path relative to project director
       let abs_path = path.canonicalize()?;
@@ -277,14 +279,9 @@ impl PathWorker for ScanWithConfig {
       let mut combined = CombinedScan::new(rules);
       combined.set_unused_suppression_rule(&self.unused_suppression_rule);
       combined.set_no_suppress_all_rule(&self.no_suppress_all_rule);
-      let interactive = self.arg.output.needs_interactive();
       // exclude_fix rule because we already have diff inspection before
-      let scanned = combined.scan(&grep, /* separate_fix*/ interactive);
-      if interactive {
-        let diffs = scanned.diffs;
-        let processed = match_rule_diff_on_file(path, diffs, processor)?;
-        ret.push(processed);
-      }
+      let scanned = combined.scan(grep, /* separate_fix*/ interactive);
+      diffs.extend(scanned.diffs);
       for (rule, matches) in scanned.matches {
         // Atomically reserve slots for matches, truncating if needed
         let matches: Vec<_> = if let Some(counter) = &self.max_item_counter {
@@ -308,6 +305,12 @@ impl PathWorker for ScanWithConfig {
         let processed = match_rule_on_file(path, matches, rule, file_content, processor)?;
         ret.push(processed);
       }
+    }
+    if interactive {
+      // injected languages edit the same file, so their diffs must be applied together
+      diffs.sort_by_key(|(_, nm)| nm.range().start);
+      let processed = match_rule_diff_on_file(path, diffs, processor)?;
+      ret.insert(0, processed);
     }
     self.error_count.fetch_add(error_count, Ordering::AcqRel);
     Ok(ret)

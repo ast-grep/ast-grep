@@ -173,6 +173,38 @@ fn test_sg_scan_update_all_reports_unfixable_rules() -> Result<()> {
   Ok(())
 }
 
+#[test]
+fn test_sg_scan_update_all_in_host_and_injected_languages() -> Result<()> {
+  let dir = create_test_files([
+    ("sgconfig.yml", CONFIG),
+    ("rules/no-var.yml", FIXABLE_JS_RULE),
+    (
+      "rules/no-red.yml",
+      "{id: no-red, language: css, rule: {kind: plain_value, regex: ^red$}, fix: blue}",
+    ),
+    (
+      "rules/no-hi.yml",
+      "{id: no-hi, language: html, rule: {kind: text, regex: ^hi$}, fix: hello}",
+    ),
+    (
+      "test.html",
+      "<script>var x = 1;</script>\n<p>hi</p>\n<style>a { color: red; }</style>\n",
+    ),
+  ])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["scan", "--update-all"])
+    .assert()
+    .success()
+    .stderr(contains("Applied 3 changes"));
+  let updated = std::fs::read_to_string(dir.path().join("test.html"))?;
+  assert_eq!(
+    updated,
+    "<script>let x = 1;</script>\n<p>hello</p>\n<style>a { color: blue; }</style>\n"
+  );
+  Ok(())
+}
+
 #[cfg(unix)]
 #[test]
 fn test_sg_scan_update_all_preserves_permissions() -> Result<()> {
