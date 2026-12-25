@@ -328,6 +328,25 @@ fn test_sg_scan_html() -> Result<()> {
 }
 
 #[test]
+fn test_scan_inspect_rule_count_in_subdirectory() -> Result<()> {
+  let rule = "{id: r, language: js, files: [src/**], rule: {pattern: foo()}}";
+  let dir = create_test_files([
+    ("sgconfig.yml", "ruleDirs: [rules]"),
+    ("rules/rule.yml", rule),
+    ("src/a.js", "foo()"),
+    ("src/a.html", "<script>foo()</script>"),
+  ])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path().join("src"))
+    .args(["scan", "--inspect=entity"])
+    .assert()
+    .success()
+    .stderr(contains("a.js: language=JavaScript,appliedRuleCount=1"))
+    .stderr(contains("a.html: language=JavaScript,appliedRuleCount=1"));
+  Ok(())
+}
+
+#[test]
 fn test_scan_unused_suppression() -> Result<()> {
   let dir = create_test_files([
     ("sgconfig.yml", CONFIG),

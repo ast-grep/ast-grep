@@ -132,17 +132,6 @@ pub(crate) fn read_file(path: &Path) -> Result<String> {
   }
 }
 
-fn collect_file_stats(
-  path: &Path,
-  lang: SgLang,
-  configs: &RuleCollection<SgLang>,
-  rule_stats: &ScanTrace,
-) -> Result<()> {
-  let rules = configs.get_rule_from_lang(path, lang);
-  rule_stats.print_file(path, lang, &rules)?;
-  Ok(())
-}
-
 pub fn filter_file_rule(
   path: &Path,
   normalized_path: &Path,
@@ -153,9 +142,9 @@ pub fn filter_file_rule(
     return Ok(smallvec![]);
   };
   let file_content = read_file(path)?;
-  collect_file_stats(path, lang, configs, trace)?;
   let has_injections = lang.injectable_languages().is_some();
   let rules = configs.get_rule_from_lang(normalized_path, lang);
+  trace.print_file(path, lang, &rules)?;
   // parsing is expensive, skip it if no rule can match
   if !has_injections && !CombinedScan::may_match(&rules, &file_content) {
     return Ok(smallvec![]);
@@ -165,7 +154,8 @@ pub fn filter_file_rule(
   if has_injections {
     let sub_roots = grep.get_injections(|s| SgLang::from_str(s).ok());
     for root in sub_roots {
-      collect_file_stats(path, *root.lang(), configs, trace).ok();
+      let rules = configs.get_rule_from_lang(normalized_path, *root.lang());
+      trace.print_file(path, *root.lang(), &rules).ok();
       ret.push(root);
     }
   }
