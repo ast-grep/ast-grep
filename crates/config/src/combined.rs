@@ -117,8 +117,8 @@ fn get_suppression_kind(node: &Node<'_, impl Doc>) -> Option<SuppressKind> {
 
 struct Suppressions {
   file: Option<Suppression>,
-  /// line number which may be suppressed
-  lines: HashMap<usize, Suppression>,
+  /// line number which may be suppressed, by a leading and/or a trailing comment
+  lines: HashMap<usize, Vec<Suppression>>,
 }
 
 impl Suppressions {
@@ -159,13 +159,7 @@ impl Suppressions {
         is_all_suppressed
       }
       SuppressKind::Line(key) => {
-        self.lines.insert(
-          key,
-          Suppression {
-            suppressed: parse_suppression_set(&node.text()),
-            node_id: node.node_id(),
-          },
-        );
+        self.lines.entry(key).or_default().push(suppressed);
         false
       }
     }
@@ -175,14 +169,14 @@ impl Suppressions {
     self
       .file
       .iter()
-      .chain(self.lines.values())
+      .chain(self.lines.values().flatten())
       .filter(|s| s.suppressed.is_none())
       .map(|s| s.node_id)
   }
 
   fn file_suppression(&self) -> MaySuppressed<'_> {
     if let Some(sup) = &self.file {
-      MaySuppressed::Yes(sup)
+      MaySuppressed::Yes(std::slice::from_ref(sup))
     } else {
       MaySuppressed::No
     }
@@ -190,8 +184,8 @@ impl Suppressions {
 
   fn line_suppression<D: Doc>(&self, node: &Node<'_, D>) -> MaySuppressed<'_> {
     let line = node.start_pos().line();
-    if let Some(sup) = self.lines.get(&line) {
-      MaySuppressed::Yes(sup)
+    if let Some(sups) = self.lines.get(&line) {
+      MaySuppressed::Yes(sups)
     } else {
       MaySuppressed::No
     }
@@ -205,25 +199,23 @@ struct Suppression {
 }
 
 enum MaySuppressed<'a> {
-  Yes(&'a Suppression),
+  Yes(&'a [Suppression]),
   No,
 }
 
 impl MaySuppressed<'_> {
   fn suppressed_id(&self, rule_id: &str) -> Option<usize> {
-    let suppression = match self {
+    let suppressions = match self {
       MaySuppressed::No => return None,
       MaySuppressed::Yes(s) => s,
     };
-    if let Some(set) = &suppression.suppressed {
-      if set.contains(rule_id) {
-        Some(suppression.node_id)
-      } else {
-        None
-      }
-    } else {
-      Some(suppression.node_id)
-    }
+    suppressions
+      .iter()
+      .find(|suppression| match &suppression.suppressed {
+        Some(set) => set.contains(rule_id),
+        None => true,
+      })
+      .map(|suppression| suppression.node_id)
   }
 }
 
@@ -307,7 +299,7 @@ impl<'r, L: Language> CombinedScan<'r, L> {
         .extend(nodes.cloned().map(NodeMatch::from));
     }
     let file_sup = suppressions.file_suppression();
-    if let MaySuppressed::Yes(s) = file_sup
+    if let Some(s) = &suppressions.file
       && s.suppressed.is_none()
     {
       return result.into_result(self, separate_fix);
@@ -511,6 +503,25 @@ language: Tsx",
   }
 
   #[test]
+  fn test_ignore_node_leading_and_same_line() {
+    // A leading comment and a trailing comment can both target the same line.
+    // Each one must keep suppressing its own rules.
+    let source = r#"
+    // ast-grep-ignore: test
+    console.log('leading') // ast-grep-ignore: not-test
+    // ast-grep-ignore: not-test
+    console.log('trailing') // ast-grep-ignore: test
+    // ast-grep-ignore: not-test
+    console.log('no ignore') // ast-grep-ignore: not-test
+    "#;
+    test_scan(source, |scanned| {
+      let matches = &scanned[0];
+      assert_eq!(matches.1.len(), 1);
+      assert_eq!(matches.1[0].text(), "console.log('no ignore')");
+    });
+  }
+
+  #[test]
   fn test_ignore_node_block_comment() {
     let source = r#"
     /* ast-grep-ignore: test */
@@ -573,6 +584,21 @@ language: Tsx",
       let unused = &scanned[1];
       assert_eq!(unused.1.len(), 1);
       assert_eq!(unused.1[0].text(), "// ast-grep-ignore: test");
+    });
+  }
+
+  #[test]
+  fn test_used_leading_suppression_with_same_line_suppression() {
+    let source = r#"
+    // ast-grep-ignore: test
+    console.log('leading') // ast-grep-ignore: not-test
+    "#;
+    test_scan_unused(source, |scanned| {
+      // the leading directive suppresses the match, only the trailing one is unused
+      assert_eq!(scanned.len(), 1);
+      assert_eq!(scanned[0].0.id, UNUSED_SUPPRESSION_ID);
+      assert_eq!(scanned[0].1.len(), 1);
+      assert_eq!(scanned[0].1[0].text(), "// ast-grep-ignore: not-test");
     });
   }
 
