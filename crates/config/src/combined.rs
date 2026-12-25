@@ -7,7 +7,7 @@ use ast_grep_core::language::Language;
 use ast_grep_core::matcher::{Matcher, MatcherExt};
 use ast_grep_core::{AstGrep, Doc, Node, NodeMatch};
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 pub struct ScanResult<'t, 'r, D: Doc, L: Language> {
   pub diffs: Vec<(&'r RuleConfig<L>, NodeMatch<'t, D>)>,
@@ -18,7 +18,8 @@ pub struct ScanResult<'t, 'r, D: Doc, L: Language> {
 /// it will be converted to ScanResult by resolving the rule
 struct ScanResultInner<'t, D: Doc> {
   diffs: Vec<(usize, NodeMatch<'t, D>)>,
-  matches: HashMap<usize, Vec<NodeMatch<'t, D>>>,
+  // sorted by index, so the same scan always reports its rules in the same order
+  matches: BTreeMap<usize, Vec<NodeMatch<'t, D>>>,
   unused_suppressions: Vec<NodeMatch<'t, D>>,
   suppress_all_nodes: Vec<NodeMatch<'t, D>>,
 }
@@ -297,7 +298,7 @@ impl<'r, L: Language> CombinedScan<'r, L> {
   {
     let mut result = ScanResultInner {
       diffs: vec![],
-      matches: HashMap::new(),
+      matches: BTreeMap::new(),
       unused_suppressions: vec![],
       suppress_all_nodes: vec![],
     };
@@ -732,6 +733,21 @@ language: Tsx",
         .collect();
       assert_eq!(no_sup_all.len(), 1);
     });
+  }
+
+  #[test]
+  fn test_matches_follow_rule_order() {
+    let ids = ["a", "b", "c", "d", "e", "f", "g", "h"];
+    let rules = ids.map(|id| {
+      let mut rule = create_rule();
+      rule.id = id.into();
+      rule
+    });
+    let scan = CombinedScan::new(rules.iter().collect());
+    let root = TypeScript::Tsx.ast_grep("console.log('hit')");
+    let scanned = scan.scan(&root, false);
+    let scanned_ids: Vec<_> = scanned.matches.iter().map(|(rule, _)| &rule.id).collect();
+    assert_eq!(scanned_ids, ids);
   }
 
   #[test]
