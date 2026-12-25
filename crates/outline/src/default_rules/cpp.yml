@@ -19,7 +19,11 @@ rule:
   kind: function_definition
   has:
     field: declarator
-    stopBy: end
+    any:
+      - matches: function
+      - has: { stopBy: end, matches: function }
+utils:
+  function:
     kind: function_declarator
     has:
       field: declarator

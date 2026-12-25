@@ -381,6 +381,8 @@ pub enum RuleSerializeError {
   InvalidRange(#[from] RangeMatcherError),
   #[error("field is only supported in has/inside.")]
   FieldNotSupported,
+  #[error("field requires stopBy: neighbor. Omit stopBy or use a nested rule for deeper searches.")]
+  InvalidFieldStopBy,
   #[error("Relational rule contains invalid field {0}.")]
   InvalidField(String),
 }
