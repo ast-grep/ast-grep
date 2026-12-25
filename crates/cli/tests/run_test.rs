@@ -333,6 +333,21 @@ fn test_rewrite_js_in_html() -> Result<()> {
 }
 
 #[test]
+fn test_rewrite_update_all() -> Result<()> {
+  let dir = create_test_files([("a.js", "alert(1)\nalert(2)\n")])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["-p", "alert($A)", "-r", "log($A)", "--update-all"])
+    .assert()
+    .success()
+    .stdout("")
+    .stderr(contains("Applied 2 changes"));
+  let updated = std::fs::read_to_string(dir.path().join("a.js"))?;
+  assert_eq!(updated, "log(1)\nlog(2)\n");
+  Ok(())
+}
+
+#[test]
 fn test_inspect() -> Result<()> {
   let dir = create_test_files([("a.js", "alert(1)"), ("b.js", "alert(456)")])?;
   Command::new(cargo_bin!())

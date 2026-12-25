@@ -124,6 +124,7 @@ impl Printer for InteractivePrinter {
 
   fn get_processor(&self) -> Self::Processor {
     InteractiveProcessor {
+      accept_all: self.accept_all,
       inner: self.inner.get_processor(),
     }
   }
@@ -198,6 +199,7 @@ pub enum InteractivePayload<D> {
 }
 
 pub struct InteractiveProcessor<P: Printer> {
+  accept_all: bool,
   inner: P::Processor,
 }
 
@@ -245,7 +247,13 @@ where
     let old_source = get_old_source(diffs.first());
     let mut contents = Vec::with_capacity(diffs.len());
     for diff in diffs {
-      let display = self.inner.print_diffs(vec![diff.clone()], path)?;
+      // no one sees the diff if all changes are accepted
+      let shown = if self.accept_all {
+        vec![]
+      } else {
+        vec![diff.clone()]
+      };
+      let display = self.inner.print_diffs(shown, path)?;
       let content = InteractiveDiff::new(diff, display);
       contents.push(smallvec![content]);
     }
@@ -267,9 +275,12 @@ where
       let content: Result<_> = diffs
         .into_iter()
         .map(|diff| {
-          let display = self
-            .inner
-            .print_rule_diffs(vec![(diff.clone(), rule)], path)?;
+          let shown = if self.accept_all {
+            vec![]
+          } else {
+            vec![(diff.clone(), rule)]
+          };
+          let display = self.inner.print_rule_diffs(shown, path)?;
           let diff = InteractiveDiff::new(diff, display);
           Ok(diff)
         })
