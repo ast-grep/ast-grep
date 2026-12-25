@@ -174,16 +174,20 @@ pub fn filter_file_pattern<'a>(
   sub_matchers: &'a [(SgLang, Rule)],
 ) -> Result<SmallVec<[MatchUnit<&'a Rule>; 1]>> {
   let file_content = read_file(path)?;
+  let may_match = |matcher: &Rule| match matcher {
+    Rule::Pattern(pat) => file_content.contains(&*pat.fixed_string()),
+    _ => true,
+  };
+  // parsing is slow, skip it if no matcher can match
+  let mut matchers = root_matcher
+    .into_iter()
+    .chain(sub_matchers.iter().map(|m| &m.1));
+  if !matchers.any(may_match) {
+    return Ok(smallvec![]);
+  }
   let grep = lang.ast_grep(&file_content);
   let do_match = |ast_grep: AstGrep, matcher: &'a Rule| {
-    let fixed = match matcher {
-      Rule::Pattern(pat) => pat.fixed_string(),
-      _ => std::borrow::Cow::Borrowed(""),
-    };
-    if !fixed.is_empty() && !file_content.contains(&*fixed) {
-      return None;
-    }
-    Some(MatchUnit {
+    may_match(matcher).then(|| MatchUnit {
       grep: ast_grep,
       path: path.to_path_buf(),
       matcher,
