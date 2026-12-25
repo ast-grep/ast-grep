@@ -26,7 +26,7 @@ use crossterm::{
 };
 use smallvec::{SmallVec, smallvec};
 
-use ast_grep_config::{Rule, RuleCollection};
+use ast_grep_config::{CombinedScan, Rule, RuleCollection};
 use ast_grep_core::{Matcher, tree_sitter::StrDoc};
 use ast_grep_language::{Language, LanguageExt};
 
@@ -145,6 +145,7 @@ fn collect_file_stats(
 
 pub fn filter_file_rule(
   path: &Path,
+  normalized_path: &Path,
   configs: &RuleCollection<SgLang>,
   trace: &ScanTrace,
 ) -> Result<SmallVec<[AstGrep; 1]>> {
@@ -152,10 +153,16 @@ pub fn filter_file_rule(
     return Ok(smallvec![]);
   };
   let file_content = read_file(path)?;
-  let grep = lang.ast_grep(file_content);
   collect_file_stats(path, lang, configs, trace)?;
+  let has_injections = lang.injectable_languages().is_some();
+  let rules = configs.get_rule_from_lang(normalized_path, lang);
+  // parsing is expensive, skip it if no rule can match
+  if !has_injections && !CombinedScan::may_match(&rules, &file_content) {
+    return Ok(smallvec![]);
+  }
+  let grep = lang.ast_grep(file_content);
   let mut ret = smallvec![grep.clone()];
-  if lang.injectable_languages().is_some() {
+  if has_injections {
     let sub_roots = grep.get_injections(|s| SgLang::from_str(s).ok());
     for root in sub_roots {
       collect_file_stats(path, *root.lang(), configs, trace).ok();

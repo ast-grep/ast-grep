@@ -291,6 +291,13 @@ impl<'r, L: Language> CombinedScan<'r, L> {
     self.unused_suppression_rule = Some(rule);
   }
 
+  /// Returns false if scanning the source with these rules cannot find anything.
+  pub fn may_match(rules: &[&RuleConfig<L>], source: &str) -> bool {
+    let any_rule = |source| rules.iter().any(|rule| rule.matcher.may_match(source));
+    // rules that match without any text are free to find, so look for them first
+    source.contains(IGNORE_TEXT) || any_rule("") || any_rule(source)
+  }
+
   pub fn scan<'a, D>(&self, root: &'a AstGrep<D>, separate_fix: bool) -> ScanResult<'a, '_, D, L>
   where
     D: Doc<Lang = L>,
@@ -437,8 +444,8 @@ fn parse_suppression_set(text: &str) -> Option<HashSet<String>> {
 mod test {
   use super::*;
   use crate::SerializableRuleConfig;
-  use crate::from_str;
   use crate::test::TypeScript;
+  use crate::{from_str, from_yaml_string};
   use ast_grep_core::tree_sitter::{LanguageExt, StrDoc};
 
   fn create_rule() -> RuleConfig<TypeScript> {
@@ -467,6 +474,23 @@ language: Tsx",
     let scan = CombinedScan::new(rules);
     let scanned = scan.scan(&root, false);
     test_fn(scanned.matches);
+  }
+
+  #[test]
+  fn test_may_match() {
+    let rules = r"
+id: foo
+rule: {pattern: foo($A)}
+language: Tsx
+---
+id: bar
+rule: {pattern: bar($A)}
+language: Tsx";
+    let rules = from_yaml_string::<TypeScript>(rules, &Default::default()).expect("parse");
+    let rules: Vec<_> = rules.iter().collect();
+    assert!(CombinedScan::may_match(&rules, "foo(1)"));
+    assert!(CombinedScan::may_match(&rules, "// ast-grep-ignore"));
+    assert!(!CombinedScan::may_match(&rules, "baz(1)"));
   }
 
   #[test]

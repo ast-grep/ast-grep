@@ -263,14 +263,14 @@ impl PathWorker for ScanWithConfig {
     path: &Path,
     processor: &P::Processor,
   ) -> Result<Vec<P::Processed>> {
-    let items = filter_file_rule(path, &self.configs, &self.trace)?;
+    // use path relative to project director
+    let abs_path = path.canonicalize()?;
+    let normalized_path = abs_path.strip_prefix(&self.proj_dir).unwrap_or(path);
+    let items = filter_file_rule(path, normalized_path, &self.configs, &self.trace)?;
     let mut error_count = 0usize;
     let mut ret = vec![];
     for grep in items {
       let file_content = grep.source();
-      // use path relative to project director
-      let abs_path = path.canonicalize()?;
-      let normalized_path = abs_path.strip_prefix(&self.proj_dir).unwrap_or(path);
       let rules = self
         .configs
         .get_rule_from_lang(normalized_path, *grep.lang());
