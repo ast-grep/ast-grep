@@ -4,6 +4,17 @@ macro_rules! with_languages {
   ($callback:ident $(, $argument:tt)*) => {
     normalize_languages! {
       $callback, ($($argument),*);
+      // Ada identifiers start with a letter; '$' is a GNAT preprocessor prefix,
+      // and '_' cannot start an identifier. 'µ' is accepted by tree-sitter-ada.
+      Ada {
+        feature: "tree-sitter-ada",
+        parser: tree_sitter_ada::LANGUAGE,
+        aliases: ["ada"],
+        extensions: [
+          "ada", "adb", "ads",
+        ],
+        expando: 'µ',
+      },
       Bash {
         feature: "tree-sitter-bash",
         parser: tree_sitter_bash::LANGUAGE,

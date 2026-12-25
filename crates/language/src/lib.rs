@@ -24,6 +24,8 @@
 //! ```
 
 // Keep module declarations explicit so cargo fmt discovers their source files.
+#[cfg(feature = "tree-sitter-ada")]
+mod ada;
 #[cfg(feature = "tree-sitter-bash")]
 mod bash;
 mod common;

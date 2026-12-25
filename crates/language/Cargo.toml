@@ -17,6 +17,7 @@ ignore.workspace = true
 serde.workspace = true
 tree-sitter.workspace = true
 
+tree-sitter-ada = { version = "0.9.2", optional = true }
 tree-sitter-bash = { version = "0.25.0", optional = true }
 tree-sitter-cpp = { version = "0.23.0", optional = true }
 tree-sitter-c-sharp = { version = "0.24.0", optional = true }
@@ -48,6 +49,7 @@ tree-sitter-zig = { version = "1.1.2", optional = true }
 
 [features]
 builtin-parser = [
+  "tree-sitter-ada",
   "tree-sitter-bash",
   "tree-sitter-c",
   "tree-sitter-cpp",

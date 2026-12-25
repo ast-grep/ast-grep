@@ -200,6 +200,7 @@ dependencies = [
  "ignore",
  "serde",
  "tree-sitter",
+ "tree-sitter-ada",
  "tree-sitter-bash",
  "tree-sitter-c",
  "tree-sitter-c-sharp",
@@ -2248,6 +2249,16 @@ dependencies = [
  "regex",
  "serde_json",
  "streaming-iterator",
+ "tree-sitter-language",
+]
+
+[[package]]
+name = "tree-sitter-ada"
+version = "0.9.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "38a93324639ffa4932338c566baf6b3a74bdcf576ec56601e16975dc72a6564f"
+dependencies = [
+ "cc",
  "tree-sitter-language",
 ]
 
