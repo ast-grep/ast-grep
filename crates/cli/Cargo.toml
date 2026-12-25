@@ -55,7 +55,8 @@ smallvec = "1.13.2"
 tempfile = "3.10.1"
 tokio = { version = "1.37.0", features = ["rt-multi-thread", "io-std"] }
 clap_complete = "4.5.2"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+# "env-filter" would turn on "dfa-build" of regex-automata, and rules with a small `regex` would load slower
+tracing-subscriber = "0.3"
 
 [dev-dependencies]
 assert_cmd = "2.0.14"

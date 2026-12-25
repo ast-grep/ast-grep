@@ -3,15 +3,20 @@ use crate::utils::{ErrorContext as EC, RuleOverwrite};
 use anyhow::{Context, Result};
 use ast_grep_lsp::{Backend, LspService, Server};
 use clap::Args;
-use tracing_subscriber::EnvFilter;
+use tracing_subscriber::filter::{LevelFilter, Targets};
+use tracing_subscriber::prelude::*;
 
 #[derive(Args)]
 pub struct LspArg {}
 
 async fn run_language_server_impl(_arg: LspArg, project: Result<ProjectConfig>) -> Result<()> {
-  tracing_subscriber::fmt()
-    .with_env_filter(EnvFilter::from_default_env())
-    .with_writer(std::io::stderr)
+  let log_filter = std::env::var("RUST_LOG")
+    .ok()
+    .and_then(|directives| directives.parse().ok())
+    .unwrap_or_else(|| Targets::new().with_default(LevelFilter::ERROR));
+  tracing_subscriber::registry()
+    .with(tracing_subscriber::fmt::layer().with_writer(std::io::stderr))
+    .with(log_filter)
     .try_init()
     .ok();
   let project_config = project?;
