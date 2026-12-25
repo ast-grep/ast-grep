@@ -281,7 +281,12 @@ impl PathWorker for RunWithInferredLang {
       })
       .collect::<Vec<_>>();
 
-    let items = filter_file_pattern(path, lang, Some(&matcher), &sub_matchers)?;
+    let items = filter_file_pattern(
+      path,
+      lang,
+      Some(&matcher),
+      sub_matchers.iter().map(|(l, rule)| (*l, rule)),
+    )?;
     self.trace.print_file(path, lang)?;
     let mut ret = Vec::with_capacity(items.len());
     let rewrite_str = self.arg.rewrite.as_ref();
@@ -378,14 +383,9 @@ impl PathWorker for RunWithSpecificLang {
     let Some(path_lang) = SgLang::from_path(path) else {
       return Ok(vec![]);
     };
-    let (root_matcher, sub_matchers) = if path_lang == lang {
-      (Some(pattern), vec![])
-    } else {
-      // rebuild arg here, unfortunately
-      let rule = arg.build_matcher(lang)?;
-      (None, vec![(lang, rule)])
-    };
-    let filtered = filter_file_pattern(path, path_lang, root_matcher, &sub_matchers)?;
+    let root_matcher = (path_lang == lang).then_some(pattern);
+    let sub_matcher = (path_lang != lang).then_some((lang, pattern));
+    let filtered = filter_file_pattern(path, path_lang, root_matcher, sub_matcher)?;
     self.stats.print_file(path, path_lang)?;
     let mut ret = Vec::with_capacity(filtered.len());
     for unit in filtered {
