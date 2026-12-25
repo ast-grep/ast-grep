@@ -307,6 +307,17 @@ impl ReferentRule {
     let rule = rules.get(&self.rule_id)?;
     Some(func(rule))
   }
+
+  pub(super) fn may_match(&self, source: &str) -> bool {
+    match &self.format {
+      ReferentFormat::Args(_) | ReferentFormat::Param => true,
+      ReferentFormat::IdRef => self
+        .eval_local(|r| r.may_match(source))
+        .or_else(|| self.eval_global(|r| r.may_match(source)))
+        .unwrap_or(true),
+    }
+  }
+
   pub(crate) fn defined_vars(&self) -> HashSet<&str> {
     match &self.format {
       ReferentFormat::Args(args) => args.exported_vars.iter().map(String::as_str).collect(),

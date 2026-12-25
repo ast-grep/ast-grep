@@ -305,12 +305,33 @@ impl Pattern {
     self.node.fixed_string()
   }
 
+  /// Returns false if the source lacks a text that every match has.
+  pub fn may_match(&self, source: &str) -> bool {
+    let ignores_text = matches!(self.strictness, MatchStrictness::Signature);
+    ignores_text || source.contains(longest_named_text(&self.node))
+  }
+
   /// Get all defined variables in the pattern.
   /// Used for validating rules and report undefined variables.
   pub fn defined_vars(&self) -> HashSet<&str> {
     let mut vars = HashSet::new();
     collect_vars(&self.node, &mut vars);
     vars
+  }
+}
+
+fn longest_named_text(node: &PatternNode) -> &str {
+  match node {
+    PatternNode::Terminal {
+      text,
+      is_named: true,
+      ..
+    } => text,
+    PatternNode::Internal { children, .. } => {
+      let texts = children.iter().map(longest_named_text);
+      texts.max_by_key(|text| text.len()).unwrap_or("")
+    }
+    _ => "",
   }
 }
 

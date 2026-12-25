@@ -37,7 +37,7 @@ fn field_name_to_id<L: Language>(
 }
 
 pub struct Inside {
-  outer: Rule,
+  pub(super) outer: Rule,
   field: Option<u16>,
   stop_by: StopBy,
 }
@@ -113,7 +113,7 @@ impl Matcher for Inside {
 }
 
 pub struct Has {
-  inner: Rule,
+  pub(super) inner: Rule,
   stop_by: StopBy,
   field: Option<u16>,
 }
@@ -211,7 +211,7 @@ impl Matcher for Has {
 }
 
 pub struct Precedes {
-  later: Rule,
+  pub(super) later: Rule,
   stop_by: StopBy,
 }
 impl Precedes {
@@ -256,7 +256,7 @@ impl Matcher for Precedes {
 }
 
 pub struct Follows {
-  former: Rule,
+  pub(super) former: Rule,
   stop_by: StopBy,
 }
 impl Follows {

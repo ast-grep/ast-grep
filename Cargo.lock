@@ -173,6 +173,7 @@ version = "0.51.4"
 dependencies = [
  "bit-set",
  "regex",
+ "regex-syntax",
  "thiserror 2.0.21",
  "tree-sitter",
  "tree-sitter-typescript",

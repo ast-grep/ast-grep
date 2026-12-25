@@ -273,6 +273,29 @@ impl Rule {
     }
   }
 
+  /// Returns false if the source lacks a text that every match has.
+  pub(crate) fn may_match(&self, source: &str) -> bool {
+    self.may_match_impl(source, true)
+  }
+
+  // only relational rules can use a util recursively, so utils are not followed inside them
+  fn may_match_impl(&self, source: &str, follow_utils: bool) -> bool {
+    let may_match = |rule: &Rule| rule.may_match_impl(source, follow_utils);
+    let related_may_match = |rule: &Rule| rule.may_match_impl(source, false);
+    match self {
+      Rule::Pattern(p) => p.may_match(source),
+      Rule::Regex(r) => r.may_match(source),
+      Rule::Has(c) => related_may_match(&c.inner),
+      Rule::Inside(p) => related_may_match(&p.outer),
+      Rule::Precedes(f) => related_may_match(&f.later),
+      Rule::Follows(f) => related_may_match(&f.former),
+      Rule::All(sub) => sub.inner().iter().all(may_match),
+      Rule::Any(sub) => sub.inner().iter().any(may_match),
+      Rule::Matches(rule) => !follow_utils || rule.may_match(source),
+      Rule::Kind(_) | Rule::NthChild(_) | Rule::Range(_) | Rule::Not(_) => true,
+    }
+  }
+
   /// check if util rules used are defined
   pub fn verify_util(&self) -> Result<(), RuleSerializeError> {
     match self {
@@ -700,6 +723,49 @@ inside:
     let env = DeserializeEnv::new(TypeScript::Tsx);
     let rule = deserialize_rule(rule, &env).expect("should deserialize");
     assert_eq!(rule.defined_vars(), ["A", "B"].into_iter().collect());
+  }
+
+  #[test]
+  fn test_may_match() {
+    let utils = r"
+local: { regex: ^foo$ }
+recursive: { any: [{ regex: ^foo$ }, { has: { matches: recursive } }] }";
+    let utils = from_str(utils).expect("cannot parse utils");
+    let env = DeserializeEnv::new(TypeScript::Tsx);
+    let env = env.with_utils(&utils).expect("should register");
+    let may_match = |rule: &str, source: &str| {
+      let rule = from_str(rule).expect("cannot parse rule");
+      let rule = deserialize_rule(rule, &env).expect("should deserialize");
+      rule.may_match(source)
+    };
+    for rule in [
+      "pattern: foo($A)",
+      "regex: ^(foo|FOO)$",
+      "inside: { regex: ^foo$ }",
+      "has: { regex: ^foo$ }",
+      "precedes: { regex: ^foo$ }",
+      "follows: { regex: ^foo$ }",
+      "all: [{ kind: number }, { regex: ^foo$ }]",
+      "any: [{ regex: ^foo$ }, { regex: ^FOO$ }]",
+      "matches: local",
+    ] {
+      assert!(may_match(rule, "foo(1)"), "{rule}");
+      assert!(!may_match(rule, "bar(1)"), "{rule}");
+    }
+    // these do not need any text
+    for rule in [
+      "kind: number",
+      "regex: '[a-z]+'",
+      "regex: '(foo)?'",
+      "not: { regex: ^foo$ }",
+      "any: [{ regex: ^foo$ }, { kind: number }]",
+      "matches: recursive",
+      // the text of unnamed nodes like `=>` is not compared
+      "pattern: $A => $B",
+      "pattern: { context: foo($A), strictness: signature }",
+    ] {
+      assert!(may_match(rule, "bar(1)"), "{rule}");
+    }
   }
 
   #[test]

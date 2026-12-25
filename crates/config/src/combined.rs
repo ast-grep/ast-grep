@@ -316,6 +316,8 @@ impl<'r, L: Language> CombinedScan<'r, L> {
     {
       return result.into_result(self, separate_fix);
     }
+    let source = root.root().text();
+    let mut may_match = vec![None; self.rules.len()];
     for node in root.root().dfs() {
       let kind = node.kind_id() as usize;
       let Some(rule_idx) = self.kind_rule_mapping.get(kind) else {
@@ -324,6 +326,10 @@ impl<'r, L: Language> CombinedScan<'r, L> {
       let line_sup = suppressions.line_suppression(&node);
       for &idx in rule_idx {
         let rule = &self.rules[idx];
+        // a text search is much cheaper than matching every node
+        if !*may_match[idx].get_or_insert_with(|| rule.matcher.may_match(&source)) {
+          continue;
+        }
         let Some(ret) = rule.matcher.match_node(node.clone()) else {
           continue;
         };
