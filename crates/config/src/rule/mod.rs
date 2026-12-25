@@ -731,7 +731,10 @@ inside:
 local: { regex: ^foo$ }
 recursive: { any: [{ regex: ^foo$ }, { has: { matches: recursive } }] }";
     let utils = from_str(utils).expect("cannot parse utils");
-    let env = DeserializeEnv::new(TypeScript::Tsx);
+    let globals = "[{ id: wrap, language: Tsx, arguments: [BODY], rule: { matches: BODY } }]";
+    let globals = from_str(globals).expect("cannot parse global utils");
+    let globals = DeserializeEnv::<TypeScript>::parse_global_utils(globals).expect("valid utils");
+    let env = DeserializeEnv::new(TypeScript::Tsx).with_globals(&globals);
     let env = env.with_utils(&utils).expect("should register");
     let may_match = |rule: &str, source: &str| {
       let rule = from_str(rule).expect("cannot parse rule");
@@ -760,6 +763,8 @@ recursive: { any: [{ regex: ^foo$ }, { has: { matches: recursive } }] }";
       "not: { regex: ^foo$ }",
       "any: [{ regex: ^foo$ }, { kind: number }]",
       "matches: recursive",
+      // the text of the arguments is not looked for
+      "matches: { wrap: { BODY: { regex: ^foo$ } } }",
       // the text of unnamed nodes like `=>` is not compared
       "pattern: $A => $B",
       "pattern: { context: foo($A), strictness: signature }",
