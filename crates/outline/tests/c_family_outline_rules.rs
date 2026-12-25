@@ -225,3 +225,33 @@ struct Nested { int *(X<void()>::*get())(int); int *arr[sizeof([] { int hidden()
 "#,
   );
 }
+
+#[test]
+fn cpp_rules_extract_inline_method_definitions() {
+  const RULES: &str = include_str!("../src/default_rules/cpp.yml");
+  common::assert_outline_snapshot(
+    SupportLang::Cpp,
+    RULES,
+    r#"
+struct Node {
+  Node() {}
+  ~Node() {}
+  Node *next() { return this; }
+  const Node &self() const { return *this; }
+  int (*callback())(int) { return nullptr; }
+  friend Node *lookup(Node &n) { return &n; }
+};
+class Counter {
+  int value() const { return 0; }
+};
+"#,
+    r#"
+- Struct item exported Node
+  - Method private next
+  - Method private self
+  - Method private callback
+- Class item exported Counter
+  - Method private value
+"#,
+  );
+}

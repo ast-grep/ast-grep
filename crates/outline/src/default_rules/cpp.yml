@@ -24,7 +24,18 @@ rule:
     has:
       field: declarator
       pattern: $NAME
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { any: [{ kind: parenthesized_declarator }, { kind: qualified_identifier }] } }, any: [{ kind: pointer_declarator }, { kind: reference_declarator }, { kind: pointer_type_declarator }] } }
+      not:
+        kind: parenthesized_declarator
+        has:
+          stopBy:
+            not:
+              any:
+                - kind: parenthesized_declarator
+                - kind: qualified_identifier
+          any:
+            - kind: pointer_declarator
+            - kind: reference_declarator
+            - kind: pointer_type_declarator
 name: $NAME
 isExported: true
 ---
@@ -78,13 +89,32 @@ role: member
 parentRuleIds: [cpp-class, cpp-struct]
 symbolType: method
 rule:
-  kind: field_declaration
   any:
-    - has: { field: declarator, matches: method }
-    # An outline has one entry per declaration: `int *a, *f();` stays the field `a`
-    - has: { field: declarator, has: { stopBy: { not: { matches: declarator } }, matches: method } }
-      not: { has: { field: declarator, not: { any: [{ matches: anyMethod }, { has: { stopBy: { not: { matches: declarator } }, matches: anyMethod } }] } } }
+    - kind: field_declaration
+    - kind: function_definition
+      # Exclude friends and definitions without a return type (constructors/destructors).
+      inside: { kind: field_declaration_list }
+      has: { field: type, pattern: $TYPE }
+  matches: methodDeclaration
 utils:
+  methodDeclaration:
+    any:
+      - has: { field: declarator, matches: namedMethod }
+      # One entry per declaration: preserve the field in `int *a, *f();`.
+      - has:
+          field: declarator
+          has:
+            stopBy: { not: { matches: declarator } }
+            matches: namedMethod
+        not:
+          has:
+            field: declarator
+            not:
+              any:
+                - matches: method
+                - has:
+                    stopBy: { not: { matches: declarator } }
+                    matches: method
   declarator:
     any:
       - kind: function_declarator
@@ -94,17 +124,28 @@ utils:
       - kind: array_declarator
       - kind: qualified_identifier
       - kind: pointer_type_declarator
+  # Bind the name only for the selected method, never for sibling checks.
+  namedMethod:
+    matches: method
+    has:
+      field: declarator
+      pattern: $NAME
   method:
     kind: function_declarator
     has:
       field: declarator
-      pattern: $NAME
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { any: [{ kind: parenthesized_declarator }, { kind: qualified_identifier }] } }, any: [{ kind: pointer_declarator }, { kind: reference_declarator }, { kind: pointer_type_declarator }] } }
-  anyMethod:
-    kind: function_declarator
-    has:
-      field: declarator
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { any: [{ kind: parenthesized_declarator }, { kind: qualified_identifier }] } }, any: [{ kind: pointer_declarator }, { kind: reference_declarator }, { kind: pointer_type_declarator }] } }
+      not:
+        kind: parenthesized_declarator
+        has:
+          stopBy:
+            not:
+              any:
+                - kind: parenthesized_declarator
+                - kind: qualified_identifier
+          any:
+            - kind: pointer_declarator
+            - kind: reference_declarator
+            - kind: pointer_type_declarator
 name: $NAME
 isPublic: false
 ---
@@ -154,7 +195,18 @@ utils:
     kind: function_declarator
     has:
       field: declarator
-      not: { kind: parenthesized_declarator, has: { stopBy: { not: { any: [{ kind: parenthesized_declarator }, { kind: qualified_identifier }] } }, any: [{ kind: pointer_declarator }, { kind: reference_declarator }, { kind: pointer_type_declarator }] } }
+      not:
+        kind: parenthesized_declarator
+        has:
+          stopBy:
+            not:
+              any:
+                - kind: parenthesized_declarator
+                - kind: qualified_identifier
+          any:
+            - kind: pointer_declarator
+            - kind: reference_declarator
+            - kind: pointer_type_declarator
 name: $NAME
 isPublic: false
 ---
