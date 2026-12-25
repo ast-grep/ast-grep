@@ -33,6 +33,23 @@ fn test_simple_specific_lang() -> Result<()> {
 }
 
 #[test]
+fn test_strictness_finds_code_without_pattern_text() -> Result<()> {
+  let dir = create_test_files([("a.ts", "let a = 1"), ("b.ts", "let b = 2")])?;
+  let run = |strictness| {
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(["-p", "const $A = 1", "--strictness", strictness])
+      .assert()
+      .success()
+      .stdout(contains("let a = 1"))
+  };
+  run("ast");
+  run("relaxed");
+  run("signature").stdout(contains("let b = 2"));
+  Ok(())
+}
+
+#[test]
 fn test_kind_selector() -> Result<()> {
   let dir = create_test_files([("a.js", "test(123)\nconst test = 456")])?;
   Command::new(cargo_bin!())

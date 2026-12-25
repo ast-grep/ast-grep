@@ -302,7 +302,14 @@ impl Pattern {
   }
 
   pub fn fixed_string(&self) -> Cow<'_, str> {
-    self.node.fixed_string()
+    use MatchStrictness as M;
+    match self.strictness {
+      M::Cst | M::Smart | M::Template => self.node.fixed_string(),
+      // unnamed nodes can be skipped
+      M::Ast | M::Relaxed => Cow::Borrowed(longest_named_text(&self.node)),
+      // text is ignored
+      M::Signature => Cow::Borrowed(""),
+    }
   }
 
   /// Get all defined variables in the pattern.
@@ -311,6 +318,21 @@ impl Pattern {
     let mut vars = HashSet::new();
     collect_vars(&self.node, &mut vars);
     vars
+  }
+}
+
+fn longest_named_text(node: &PatternNode) -> &str {
+  match node {
+    PatternNode::Terminal {
+      text,
+      is_named: true,
+      ..
+    } => text,
+    PatternNode::Internal { children, .. } => {
+      let texts = children.iter().map(longest_named_text);
+      texts.max_by_key(|text| text.len()).unwrap_or("")
+    }
+    _ => "",
   }
 }
 
@@ -668,6 +690,10 @@ mod test {
   fn test_pattern_fixed_string() {
     let pattern = Pattern::new("class A { $F }", Tsx);
     assert_eq!(pattern.fixed_string(), "class");
+    let pattern = pattern.with_strictness(MatchStrictness::Relaxed);
+    assert_eq!(pattern.fixed_string(), "A");
+    let pattern = pattern.with_strictness(MatchStrictness::Signature);
+    assert_eq!(pattern.fixed_string(), "");
     let pattern = Pattern::contextual("class A { $F }", "property_identifier", Tsx).expect("test");
     assert!(pattern.fixed_string().is_empty());
   }
