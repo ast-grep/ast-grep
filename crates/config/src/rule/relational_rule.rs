@@ -25,11 +25,15 @@ pub struct Relation {
 
 fn field_name_to_id<L: Language>(
   field: Option<String>,
+  stop_by: &SerializableStopBy,
   env: &DeserializeEnv<L>,
 ) -> Result<Option<u16>, RuleSerializeError> {
   let Some(field) = field else {
     return Ok(None);
   };
+  if !matches!(stop_by, SerializableStopBy::Neighbor) {
+    return Err(RuleSerializeError::InvalidFieldStopBy);
+  }
   match env.lang.field_to_id(&field) {
     Some(id) => Ok(Some(id)),
     None => Err(RuleSerializeError::InvalidField(field)),
@@ -61,8 +65,8 @@ impl Inside {
     env: &DeserializeEnv<L>,
   ) -> Result<Self, RuleSerializeError> {
     Ok(Self {
+      field: field_name_to_id(relation.field, &relation.stop_by, env)?,
       stop_by: StopBy::try_from(relation.stop_by, env)?,
-      field: field_name_to_id(relation.field, env)?,
       outer: env.deserialize_rule(relation.rule)?, // TODO
     })
   }
@@ -88,27 +92,21 @@ impl Matcher for Inside {
     node: Node<'tree, D>,
     env: &mut Cow<MetaVarEnv<'tree, D>>,
   ) -> Option<Node<'tree, D>> {
-    let parent = || node.parent();
-    let ancestors = || node.ancestors();
     if let Some(field) = self.field {
-      let mut last_id = node.node_id();
-      let finder = move |nd: Node<'tree, D>| {
-        let expect_id = last_id;
-        last_id = nd.node_id();
-        // a repeated field has several children, the node can be any of them
-        if !nd
-          .children_by_field_id(field)
-          .any(|n| n.node_id() == expect_id)
-        {
-          return None;
-        }
-        self.outer.match_node_with_env(nd, env)
-      };
-      self.stop_by.find(parent, ancestors, finder)
-    } else {
-      let finder = |n| self.outer.match_node_with_env(n, env);
-      self.stop_by.find(parent, ancestors, finder)
+      let parent = node.parent()?;
+      if !parent
+        .children_by_field_id(field)
+        .any(|n| n.node_id() == node.node_id())
+      {
+        return None;
+      }
+      return self.outer.match_node_with_env(parent, env);
     }
+    self.stop_by.find(
+      || node.parent(),
+      || node.ancestors(),
+      |n| self.outer.match_node_with_env(n, env),
+    )
   }
 }
 
@@ -137,9 +135,9 @@ impl Has {
     env: &DeserializeEnv<L>,
   ) -> Result<Self, RuleSerializeError> {
     Ok(Self {
+      field: field_name_to_id(relation.field, &relation.stop_by, env)?,
       stop_by: StopBy::try_from(relation.stop_by, env)?,
       inner: env.deserialize_rule(relation.rule)?,
-      field: field_name_to_id(relation.field, env)?,
     })
   }
 
@@ -168,23 +166,7 @@ impl Matcher for Has {
       // a repeated field has several children, check all of them
       return node
         .children_by_field_id(field)
-        .find_map(|nd| match &self.stop_by {
-          StopBy::Neighbor => self.inner.match_node_with_env(nd, env),
-          StopBy::End => nd
-            .dfs()
-            .find_map(|n| self.inner.match_node_with_env(n, env)),
-          StopBy::Rule(matcher) => {
-            // TODO: use Pre traversal to reduce stack allocation
-            self.inner.match_node_with_env(nd.clone(), env).or_else(|| {
-              if nd.matches(matcher) {
-                None
-              } else {
-                nd.children()
-                  .find_map(|n| self.inner.match_node_with_env(n, env))
-              }
-            })
-          }
-        });
+        .find_map(|nd| self.inner.match_node_with_env(nd, env));
     }
     match &self.stop_by {
       StopBy::Neighbor => node
@@ -711,7 +693,7 @@ mod test {
   #[test]
   fn test_inside_field() {
     let inside = Inside {
-      stop_by: StopBy::End,
+      stop_by: StopBy::Neighbor,
       outer: Rule::Kind(KindMatcher::new("for_statement", TS::Tsx)),
       field: TS::Tsx.field_to_id("condition"),
     };
@@ -723,7 +705,7 @@ mod test {
   #[test]
   fn test_has_field() {
     let has = Has {
-      stop_by: StopBy::End,
+      stop_by: StopBy::Neighbor,
       inner: Rule::Pattern(Pattern::new("a = 1", TS::Tsx)),
       field: TS::Tsx.field_to_id("condition"),
     };
@@ -785,18 +767,40 @@ mod test {
   }
 
   #[test]
-  fn test_has_repeated_field_stop_by_end() {
-    let has = Has {
-      stop_by: StopBy::End,
-      inner: Rule::Pattern(Pattern::new("2", TS::Tsx)),
-      field: TS::Tsx.field_to_id("attribute"),
-    };
-    let rule = o::All::new(vec![
-      Rule::Kind(KindMatcher::new("jsx_self_closing_element", TS::Tsx)),
-      Rule::Has(Box::new(has)),
-    ]);
+  fn test_has_repeated_field_with_nested_search() {
+    let env = DeserializeEnv::new(TS::Tsx);
+    let yaml = r#"
+kind: jsx_self_closing_element
+has:
+  field: attribute
+  has:
+    stopBy: end
+    pattern: '2'
+"#;
+    let rule = env
+      .deserialize_rule(crate::from_str(yaml).unwrap())
+      .unwrap();
     test_found(&["<A b={2} />", "<A a={1} b={2} />"], &rule);
     test_not_found(&["<A a={1} b={3} />"], &rule);
+  }
+
+  #[test]
+  fn test_field_requires_neighbor() {
+    let env = DeserializeEnv::new(TS::Tsx);
+    for relation in ["has", "inside"] {
+      let parse = |stop_by: &str| {
+        let yaml = format!("{relation}: {{ field: value, pattern: test{stop_by} }}");
+        env.deserialize_rule(crate::from_str(&yaml).unwrap())
+      };
+      assert!(parse("").is_ok());
+      assert!(parse(", stopBy: neighbor").is_ok());
+      for stop in ["end", "{ kind: arrow_function }"] {
+        assert!(matches!(
+          parse(&format!(", stopBy: {stop}")),
+          Err(RuleSerializeError::InvalidFieldStopBy)
+        ));
+      }
+    }
   }
 
   #[test]
@@ -804,7 +808,7 @@ mod test {
     let env = DeserializeEnv::new(TS::Tsx);
     let relation = Relation {
       rule: crate::from_str("pattern: test").unwrap(),
-      stop_by: SerializableStopBy::End,
+      stop_by: SerializableStopBy::Neighbor,
       field: Some("invalid_field".to_string()),
     };
     let inside = Inside::try_new(relation, &env);
@@ -830,13 +834,13 @@ mod test {
     let inside = Inside {
       stop_by: StopBy::Rule(Rule::Pattern(Pattern::new("var $C", TS::Tsx))),
       outer: Rule::Pattern(Pattern::new("var a = $A", TS::Tsx)),
-      field: TS::Tsx.field_to_id("condition"),
+      field: None,
     };
     assert_eq!(inside.defined_vars(), ["A", "C"].into_iter().collect());
     let has = Has {
       stop_by: StopBy::Rule(Rule::Kind(KindMatcher::new("for_statement", TS::Tsx))),
       inner: Rule::Pattern(Pattern::new("var a = $A", TS::Tsx)),
-      field: TS::Tsx.field_to_id("condition"),
+      field: None,
     };
     assert_eq!(has.defined_vars(), ["A"].into_iter().collect());
   }

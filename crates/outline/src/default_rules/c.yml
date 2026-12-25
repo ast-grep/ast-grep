@@ -19,7 +19,11 @@ rule:
   kind: function_definition
   has:
     field: declarator
-    stopBy: end
+    any:
+      - matches: function
+      - has: { stopBy: end, matches: function }
+utils:
+  function:
     kind: function_declarator
     has:
       field: declarator
@@ -74,9 +78,9 @@ rule:
     - kind: declaration
     - has:
         field: declarator
-        stopBy: end
-        kind: identifier
-        pattern: $NAME
+        any:
+          - { kind: identifier, pattern: $NAME }
+          - has: { stopBy: end, kind: identifier, pattern: $NAME }
     - not:
         has:
           field: declarator
@@ -97,9 +101,9 @@ rule:
   kind: field_declaration
   has:
     field: declarator
-    stopBy: end
-    kind: field_identifier
-    pattern: $NAME
+    any:
+      - { kind: field_identifier, pattern: $NAME }
+      - has: { stopBy: end, kind: field_identifier, pattern: $NAME }
 name: $NAME
 isPublic: true
 ---
