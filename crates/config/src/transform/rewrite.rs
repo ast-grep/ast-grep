@@ -7,6 +7,7 @@ use ast_grep_core::source::{Content, Edit};
 use ast_grep_core::{Doc, Language, Node, NodeMatch};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -46,13 +47,11 @@ impl Rewrite<MetaVariable> {
   pub(super) fn compute<D: Doc>(&self, ctx: &mut Ctx<'_, '_, D>) -> Option<String> {
     let var = &self.source;
     let nodes = get_nodes_from_env(var, ctx);
-    if nodes.is_empty() {
-      return None;
-    }
+    let first = nodes.first()?;
+    let source = first.get_doc().get_source();
+    let start = first.range().start;
+    let end = nodes.last()?.range().end;
     let rewriters = ctx.rewriters;
-    let start = nodes[0].range().start;
-    let end = nodes[nodes.len() - 1].range().end;
-    let bytes = ctx.env.get_var_bytes(var)?;
     let rules: Vec<_> = self
       .rewriters
       .iter()
@@ -93,13 +92,12 @@ impl Rewrite<MetaVariable> {
         ret
       }
     } else {
-      make_edit::<D>(bytes, edits, start)
+      make_edit(source, edits, start..end)
     };
     Some(D::Source::encode_bytes(&rewritten).to_string())
   }
 }
 
-type Bytes<D> = [<<D as Doc>::Source as Content>::Underlying];
 fn find_and_make_edits<'n, D: Doc>(
   nodes: Vec<Node<'n, D>>,
   rules: &[&Rewriter],
@@ -143,25 +141,24 @@ fn replace_one<'n, D: Doc>(
   edits
 }
 
-fn make_edit<D: Doc>(
-  old_content: &Bytes<D>,
-  edits: Vec<Edit<D::Source>>,
-  offset: usize,
-) -> Vec<<<D as Doc>::Source as Content>::Underlying> {
+fn make_edit<C: Content>(
+  source: &C,
+  edits: Vec<Edit<C>>,
+  range: Range<usize>,
+) -> Vec<C::Underlying> {
   let mut new_content = vec![];
-  let mut start = 0;
+  // Keep absolute offsets so get_range can translate them to source units (e.g. UTF-16).
+  let mut start = range.start;
   for edit in edits {
-    let pos = edit.position - offset;
     // skip overlapping edits
-    if start > pos {
+    if start > edit.position {
       continue;
     }
-    new_content.extend_from_slice(&old_content[start..pos]);
-    new_content.extend_from_slice(&edit.inserted_text);
-    start = pos + edit.deleted_length;
+    new_content.extend_from_slice(source.get_range(start..edit.position));
+    new_content.extend(edit.inserted_text);
+    start = edit.position + edit.deleted_length;
   }
-  // add trailing statements
-  new_content.extend_from_slice(&old_content[start..]);
+  new_content.extend_from_slice(source.get_range(start..range.end));
   new_content
 }
 
@@ -399,14 +396,17 @@ fix: $D
 
   #[test]
   fn test_rewrite_match_after_source() {
-    let rewrite = Rewrite {
-      source: "$A".into(),
-      rewriters: str_vec!["re"],
-      join_by: None,
-    };
-    let reg = make_rewriters(&["{id: re, rule: {precedes: {kind: number, stopBy: end}}, fix: x}"]);
-    let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($A, $B)", reg);
-    assert_eq!(ret, "1");
+    for (join_by, expected) in [(None, "1"), (Some(", ".into()), "")] {
+      let rewrite = Rewrite {
+        source: "$A".into(),
+        rewriters: str_vec!["re"],
+        join_by,
+      };
+      let reg =
+        make_rewriters(&["{id: re, rule: {precedes: {kind: number, stopBy: end}}, fix: x}"]);
+      let ret = apply_transformation(rewrite, "foo(1, 2)", "foo($A, $B)", reg);
+      assert_eq!(ret, expected);
+    }
   }
 
   #[test]
