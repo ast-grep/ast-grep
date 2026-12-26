@@ -71,7 +71,7 @@ pub struct SerializableOutlineCommon<L> {
 }
 
 impl<L: Language> SerializableOutlineCommon<L> {
-  fn into_rule_config(self) -> SerializableRuleConfig<L> {
+  pub(crate) fn into_rule_config(self) -> SerializableRuleConfig<L> {
     SerializableRuleConfig {
       core: self.matcher,
       fix: None,
@@ -241,29 +241,6 @@ impl OutlinePredicate {
           .is_some()
       }
     }
-  }
-}
-
-pub(crate) struct ItemScopeGuard<L: Language> {
-  pub(crate) rule: RuleConfig<L>,
-  pub(crate) symbol_type: SymbolType,
-}
-
-impl<L: Language> ItemScopeGuard<L> {
-  pub(crate) fn try_from(
-    common: SerializableOutlineCommon<L>,
-    globals: &GlobalRules,
-  ) -> Result<Self, OutlineRuleError> {
-    let symbol_type = common.symbol_type;
-    let rule = RuleConfig::try_from(common.into_rule_config(), globals)?;
-    Ok(Self { rule, symbol_type })
-  }
-
-  pub(crate) fn match_node<'tree, D: Doc>(
-    &self,
-    node: &Node<'tree, D>,
-  ) -> Option<NodeMatch<'tree, D>> {
-    self.rule.matcher.match_node(node.clone())
   }
 }
 

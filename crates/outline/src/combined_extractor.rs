@@ -1,18 +1,14 @@
 //! Combined outline extraction.
 //!
-//! Outline extraction has two matching phases. Top-level item extractors are
-//! matched during a file-wide AST traversal, so they are indexed by node kind in
-//! one dense table. Member extractors are only valid after a specific item
-//! extractor has matched; they are grouped by parent item extractor id and then
-//! indexed sparsely by child node kind inside that parent-scoped group.
+//! A single cursor visits file-level items and their members. At file scope,
+//! active item rules take priority. Filtered rules still identify scope boundaries
+//! so nested declarations do not appear as top-level items. A declaration can
+//! wrap a different symbol directly, such as a C variable declaring a struct.
 //!
-//! Extraction uses a single tree-sitter cursor-backed traversal instead of
-//! `find_all` or a second member pass per matched item. The traversal has two
-//! states: at file scope it matches item extractors; inside a matched item it
-//! switches to the item's scoped member extractors until the cursor leaves that
-//! item range.
+//! Item rules are indexed by node kind. Member rules are grouped by parent
+//! item rule id, then indexed by child node kind within each group.
 
-use ast_grep_config::GlobalRules;
+use ast_grep_config::{GlobalRules, RuleConfig};
 use ast_grep_core::{
   Language, Matcher, Node, NodeMatch,
   tree_sitter::{
@@ -22,9 +18,7 @@ use ast_grep_core::{
 };
 use std::collections::HashMap;
 
-use crate::extractor::{
-  ItemExtractor, ItemScopeGuard, MemberExtractor, OutlineRuleError, SerializableOutlineRule,
-};
+use crate::extractor::{ItemExtractor, MemberExtractor, OutlineRuleError, SerializableOutlineRule};
 use crate::model::{OutlineItem, OutlineMember, SymbolType};
 use crate::options::OutlineExtractorOptions;
 
@@ -35,25 +29,17 @@ const POTENTIAL_KINDS_INVARIANT: &str =
 pub struct CombinedExtractors<L: Language> {
   /// Top-level item extractors matched during the file-wide AST traversal.
   item_extractors: Vec<ItemExtractor<L>>,
-  item_scope_guards: Vec<ItemScopeGuard<L>>,
-  item_matchers: Vec<Vec<ItemMatcher>>,
+  /// Dense node-kind index into `item_extractors`; shared across the whole file.
+  item_kind_index: Vec<Vec<usize>>,
+  /// Filtered items still delimit scopes, but need no templates or member extraction.
+  scopes: Vec<(SymbolType, RuleConfig<L>)>,
+  scope_kind_index: Vec<Vec<usize>>,
   /// Member extractors parsed once and referenced by parent-scoped groups below.
   member_extractors: Vec<MemberExtractor<L>>,
   /// Parent item extractor id to member extractors that may run inside it.
   member_index_by_parent: HashMap<String, MemberExtractorIndex>,
   /// Runtime filters and detail level requested by the caller.
   options: OutlineExtractorOptions,
-}
-
-#[derive(Clone, Copy)]
-enum ItemMatcher {
-  Extract(usize),
-  ScopeGuard(usize),
-}
-
-enum ItemMatch<'a, 'tree, L: LanguageExt> {
-  Item(&'a ItemExtractor<L>, NodeMatch<'tree, StrDoc<L>>),
-  ScopeGuard(Vec<SymbolType>),
 }
 
 struct ScopedMemberExtractors<'a, L: Language> {
@@ -84,85 +70,42 @@ impl<L: Language> CombinedExtractors<L> {
   ) -> Result<Self, OutlineRuleError> {
     validate_parent_rule_ids(&extractors)?;
     let mut item_extractors = Vec::with_capacity(extractors.len());
-    let mut item_scope_guards = Vec::new();
-    let mut item_matchers = Vec::new();
+    let mut scopes = Vec::new();
     let mut member_extractors = Vec::with_capacity(extractors.len());
     // NB: if member option is None, we won't pass any member extractors
     // so this is safe to fallback to default as we won't use it
     let member_options = options.members.clone().unwrap_or_default();
     for extractor in extractors {
-      let retain = options.retain_rule(&extractor);
+      if !options.retain_rule(&extractor) {
+        if let SerializableOutlineRule::Item(item) = extractor {
+          let kind = item.common.symbol_type;
+          let rule = RuleConfig::try_from(item.common.into_rule_config(), globals)?;
+          scopes.push((kind, rule));
+        }
+        continue;
+      }
       match extractor {
         SerializableOutlineRule::Item(item) => {
-          if retain {
-            let compiled = ItemExtractor::try_from(item, globals, options.detail)?;
-            let kinds = compiled
-              .common
-              .rule
-              .matcher
-              .potential_kinds()
-              .expect(POTENTIAL_KINDS_INVARIANT);
-            for kind in &kinds {
-              push_kind_mapping(
-                &mut item_matchers,
-                kind,
-                ItemMatcher::Extract(item_extractors.len()),
-              );
-            }
-            item_extractors.push(compiled);
-          } else {
-            let guard = ItemScopeGuard::try_from(item.common, globals)?;
-            let kinds = guard
-              .rule
-              .matcher
-              .potential_kinds()
-              .expect(POTENTIAL_KINDS_INVARIANT);
-            for kind in &kinds {
-              push_kind_mapping(
-                &mut item_matchers,
-                kind,
-                ItemMatcher::ScopeGuard(item_scope_guards.len()),
-              );
-            }
-            item_scope_guards.push(guard);
-          }
+          item_extractors.push(ItemExtractor::try_from(item, globals, options.detail)?);
         }
         SerializableOutlineRule::Member(member) => {
-          if retain {
-            member_extractors.push(MemberExtractor::try_from(
-              member,
-              globals,
-              member_options.detail,
-            )?);
-          }
+          member_extractors.push(MemberExtractor::try_from(
+            member,
+            globals,
+            member_options.detail,
+          )?);
         }
       }
     }
-    Ok(Self::new_with_options(
+    Ok(Self {
+      item_kind_index: item_kind_index(item_extractors.iter().map(|item| &item.common.rule)),
+      scope_kind_index: item_kind_index(scopes.iter().map(|(_, rule)| rule)),
+      member_index_by_parent: member_index_by_parent(&member_extractors),
       item_extractors,
-      item_scope_guards,
-      item_matchers,
+      scopes,
       member_extractors,
       options,
-    ))
-  }
-
-  fn new_with_options(
-    item_extractors: Vec<ItemExtractor<L>>,
-    item_scope_guards: Vec<ItemScopeGuard<L>>,
-    item_matchers: Vec<Vec<ItemMatcher>>,
-    member_extractors: Vec<MemberExtractor<L>>,
-    options: OutlineExtractorOptions,
-  ) -> Self {
-    let member_index_by_parent = member_index_by_parent(&member_extractors);
-    Self {
-      item_extractors,
-      item_scope_guards,
-      item_matchers,
-      member_extractors,
-      member_index_by_parent,
-      options,
-    }
+    })
   }
 
   fn member_scope_for(&self, parent_id: &str) -> Option<ScopedMemberExtractors<'_, L>> {
@@ -175,25 +118,32 @@ impl<L: Language> CombinedExtractors<L> {
       })
   }
 
-  #[cfg(test)]
   fn item_extractors_for_kind(&self, kind: u16) -> impl Iterator<Item = &ItemExtractor<L>> {
     self
-      .item_matchers_for_kind(kind)
-      .iter()
-      .filter_map(|matcher| {
-        let ItemMatcher::Extract(idx) = matcher else {
-          return None;
-        };
-        Some(&self.item_extractors[*idx])
-      })
-  }
-
-  fn item_matchers_for_kind(&self, kind: u16) -> &[ItemMatcher] {
-    self
-      .item_matchers
+      .item_kind_index
       .get(kind as usize)
       .map(Vec::as_slice)
       .unwrap_or(&[])
+      .iter()
+      .map(|&idx| &self.item_extractors[idx])
+  }
+
+  fn matching_scope_types<'a, 'tree>(
+    &'a self,
+    node: &'a Node<'tree, StrDoc<L>>,
+  ) -> impl Iterator<Item = SymbolType> + 'a
+  where
+    L: LanguageExt,
+  {
+    self
+      .scope_kind_index
+      .get(node.kind_id() as usize)
+      .into_iter()
+      .flatten()
+      .filter_map(|&idx| {
+        let (symbol, rule) = &self.scopes[idx];
+        node.matches(&rule.matcher).then_some(*symbol)
+      })
   }
 
   pub fn extract<'a, 'tree>(
@@ -206,48 +156,21 @@ impl<L: Language> CombinedExtractors<L> {
     OutlineItemIter {
       combined: self,
       traversal: Prune::new(&root),
-      pending: Vec::new(),
+      filtered_parent: None,
+      hidden_types: Vec::new(),
     }
   }
 
-  fn match_item<'tree>(&self, node: &Node<'tree, StrDoc<L>>) -> Option<ItemMatch<'_, 'tree, L>>
-  where
-    L: LanguageExt,
-  {
-    let mut scope_guard_types = Vec::new();
-    for matcher in self.item_matchers_for_kind(node.kind_id()) {
-      match matcher {
-        ItemMatcher::Extract(idx) => {
-          let extractor = &self.item_extractors[*idx];
-          if let Some(matched) = extractor.match_node(node) {
-            return Some(ItemMatch::Item(extractor, matched));
-          }
-        }
-        ItemMatcher::ScopeGuard(idx) => {
-          let guard = &self.item_scope_guards[*idx];
-          if guard.match_node(node).is_some() {
-            scope_guard_types.push(guard.symbol_type);
-          }
-        }
-      }
-    }
-    (!scope_guard_types.is_empty()).then_some(ItemMatch::ScopeGuard(scope_guard_types))
-  }
-
-  fn match_active_child<'a, 'tree>(
-    &'a self,
+  fn match_item<'tree>(
+    &self,
     node: &Node<'tree, StrDoc<L>>,
-    guard_types: &[SymbolType],
-  ) -> Option<(&'a ItemExtractor<L>, NodeMatch<'tree, StrDoc<L>>)>
+    hidden_types: &[SymbolType],
+  ) -> Option<(&ItemExtractor<L>, NodeMatch<'tree, StrDoc<L>>)>
   where
     L: LanguageExt,
   {
-    for matcher in self.item_matchers_for_kind(node.kind_id()) {
-      let ItemMatcher::Extract(idx) = matcher else {
-        continue;
-      };
-      let extractor = &self.item_extractors[*idx];
-      if guard_types.contains(&extractor.common.symbol_type) {
+    for extractor in self.item_extractors_for_kind(node.kind_id()) {
+      if hidden_types.contains(&extractor.common.symbol_type) {
         continue;
       }
       if let Some(matched) = extractor.match_node(node) {
@@ -255,41 +178,6 @@ impl<L: Language> CombinedExtractors<L> {
       }
     }
     None
-  }
-
-  fn extract_guard_children<'tree>(
-    &self,
-    node: &Node<'tree, StrDoc<L>>,
-    guard_types: &[SymbolType],
-  ) -> Vec<OutlineItem<'tree>>
-  where
-    L: LanguageExt,
-  {
-    let mut items = Vec::new();
-    for child in node.children() {
-      let Some((extractor, node_match)) = self.match_active_child(&child, guard_types) else {
-        continue;
-      };
-      let mut traversal = Prune::new(node_match.get_node());
-      let item_subtree = traversal.current_subtree();
-      let members =
-        if let Some(member_extractors) = self.member_scope_for(&extractor.common.rule.id) {
-          traversal.descend();
-          collect_scoped_members(
-            &mut traversal,
-            member_extractors,
-            &self.options,
-            item_subtree,
-          )
-        } else {
-          vec![]
-        };
-      let item = extractor.extract(&node_match, members);
-      if self.options.keep_item(&item) {
-        items.push(item);
-      }
-    }
-    items
   }
 }
 
@@ -321,7 +209,8 @@ impl<'a, L: Language> ScopedMemberExtractors<'a, L> {
 struct OutlineItemIter<'a, 'tree, L: LanguageExt> {
   combined: &'a CombinedExtractors<L>,
   traversal: Prune<'tree, L>,
-  pending: Vec<OutlineItem<'tree>>,
+  filtered_parent: Option<PruneSubtree<'tree>>,
+  hidden_types: Vec<SymbolType>,
 }
 
 impl<'a, 'tree, L: LanguageExt> Iterator for OutlineItemIter<'a, 'tree, L> {
@@ -329,9 +218,6 @@ impl<'a, 'tree, L: LanguageExt> Iterator for OutlineItemIter<'a, 'tree, L> {
 
   fn next(&mut self) -> Option<Self::Item> {
     loop {
-      if let Some(item) = self.pending.pop() {
-        return Some(item);
-      }
       let node = self.traversal.current_node()?;
       if let Some(item) = self.visit_current_node(node) {
         return Some(item);
@@ -344,23 +230,28 @@ impl<'a, 'tree, L: LanguageExt> OutlineItemIter<'a, 'tree, L> {
   fn visit_current_node(&mut self, node: Node<'tree, StrDoc<L>>) -> Option<OutlineItem<'tree>> {
     let combined = self.combined;
     let item_subtree = self.traversal.current_subtree();
-    let Some(item_match) = combined.match_item(&node) else {
+    if self
+      .filtered_parent
+      .is_some_and(|parent| self.traversal.has_left_subtree(parent))
+    {
+      self.filtered_parent = None;
+      self.hidden_types.clear();
+    }
+    let Some((extractor, node_match)) = combined.match_item(&node, &self.hidden_types) else {
+      if self.filtered_parent.is_some() {
+        self.traversal.skip_subtree();
+        return None;
+      }
+      // A filtered declaration can wrap another top-level item (e.g. a C struct).
+      // Only consider direct children, and never re-emit the same symbol as private.
+      self
+        .hidden_types
+        .extend(combined.matching_scope_types(&node));
+      if !self.hidden_types.is_empty() {
+        self.filtered_parent = Some(item_subtree);
+      }
       self.traversal.descend();
       return None;
-    };
-    let (extractor, node_match) = match item_match {
-      ItemMatch::Item(extractor, node_match) => (extractor, node_match),
-      ItemMatch::ScopeGuard(guard_types) => {
-        let mut items = combined.extract_guard_children(&node, &guard_types);
-        self.traversal.skip_subtree();
-        if items.is_empty() {
-          return None;
-        }
-        items.reverse();
-        let first = items.pop();
-        self.pending.extend(items);
-        return first;
-      }
     };
     let members = self.collect_members_for_item(&extractor.common.rule.id, item_subtree);
     let item = extractor.extract(&node_match, members);
@@ -444,11 +335,27 @@ fn collect_scoped_members<'a, 'tree, L: LanguageExt>(
   members
 }
 
-fn push_kind_mapping<T>(mapping: &mut Vec<Vec<T>>, kind: usize, value: T) {
+fn push_kind_mapping(mapping: &mut Vec<Vec<usize>>, kind: usize, idx: usize) {
   while mapping.len() <= kind {
     mapping.push(vec![]);
   }
-  mapping[kind].push(value);
+  mapping[kind].push(idx);
+}
+
+fn item_kind_index<'a, L: Language + 'a>(
+  rules: impl Iterator<Item = &'a RuleConfig<L>>,
+) -> Vec<Vec<usize>> {
+  let mut mapping = Vec::new();
+  for (idx, rule) in rules.enumerate() {
+    let kinds = rule
+      .matcher
+      .potential_kinds()
+      .expect(POTENTIAL_KINDS_INVARIANT);
+    for kind in &kinds {
+      push_kind_mapping(&mut mapping, kind, idx);
+    }
+  }
+  mapping
 }
 
 fn member_index_by_parent<L: Language>(
@@ -476,7 +383,6 @@ fn member_index_by_parent<L: Language>(
 mod tests {
   use super::*;
   use crate::extractor::parse_outline_rules;
-  use crate::model::SymbolType;
   use crate::options::{OutlineEntryDetail, OutlineExtractorOptions, OutlineFlagFilter};
   use ast_grep_core::tree_sitter::LanguageExt;
   use ast_grep_language::SupportLang;
@@ -794,7 +700,7 @@ signature: $NAME()
   }
 
   #[test]
-  fn active_extractor_takes_precedence_over_scope_guard_on_same_node() {
+  fn active_extractor_takes_precedence_over_filtered_rule() {
     let extractors = parse_outline_rules::<SupportLang>(
       r#"
 id: ts-pruned-function
@@ -830,7 +736,7 @@ name: $NAME
   }
 
   #[test]
-  fn scope_guard_descends_to_active_direct_child() {
+  fn filtered_parent_allows_direct_child_of_another_type() {
     let extractors = parse_outline_rules::<SupportLang>(
       r#"
 id: ts-pruned-export
@@ -869,7 +775,7 @@ name: $NAME
   }
 
   #[test]
-  fn scope_guard_keeps_same_symbol_type_direct_child_suppressed() {
+  fn filtered_parent_hides_direct_child_of_same_type() {
     let extractors = parse_outline_rules::<SupportLang>(
       r#"
 id: ts-exported-function

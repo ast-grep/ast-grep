@@ -838,14 +838,29 @@ pub static mut SHARED: u32 = 0;
     );
   }
 
+  fn only(symbol_type: SymbolType) -> OutlineExtractorOptions {
+    OutlineExtractorOptions {
+      symbol_types: Some(vec![symbol_type]),
+      ..Default::default()
+    }
+  }
+
+  fn filtered_names(
+    language: SupportLang,
+    source: &str,
+    options: OutlineExtractorOptions,
+  ) -> Vec<String> {
+    let combined = combined_for_lang(language, options);
+    let grep = language.ast_grep(source);
+    combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.into_owned())
+      .collect()
+  }
+
   #[test]
   fn rust_function_filter_keeps_nested_functions_and_methods_out_of_top_level() {
-    let combined = rust_combined_with(OutlineExtractorOptions {
-      symbol_types: Some(vec![SymbolType::Function]),
-      ..Default::default()
-    });
-    let grep = SupportLang::Rust.ast_grep(
-      r#"
+    let source = r#"
 const INIT: () = {
   fn nested_in_const() {}
 };
@@ -869,24 +884,16 @@ trait Contract {
   fn required(&self);
   fn provided(&self) {}
 }
-"#,
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::Rust, source, only(SymbolType::Function)),
+      ["top"]
     );
-
-    let names = combined
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(names, vec!["top"]);
   }
 
   #[test]
   fn rust_exported_filter_keeps_impl_methods_out_of_top_level() {
-    let combined = rust_combined_with(OutlineExtractorOptions {
-      exported: OutlineFlagFilter::Yes,
-      ..Default::default()
-    });
-    let grep = SupportLang::Rust.ast_grep(
-      r#"
+    let source = r#"
 pub fn exported() {}
 
 fn private() {}
@@ -905,14 +912,18 @@ impl Service {
 trait Contract {
   fn required(&self);
 }
-"#,
+"#;
+    assert_eq!(
+      filtered_names(
+        SupportLang::Rust,
+        source,
+        OutlineExtractorOptions {
+          exported: OutlineFlagFilter::Yes,
+          ..Default::default()
+        }
+      ),
+      ["exported"]
     );
-
-    let names = combined
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(names, vec!["exported"]);
   }
 
   #[test]
@@ -927,21 +938,11 @@ class Service {
   private privateMethod() {}
 }
 "#;
-    let function_filtered = combined_for_lang(
-      SupportLang::TypeScript,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Function]),
-        ..Default::default()
-      },
+    assert_eq!(
+      filtered_names(SupportLang::TypeScript, source, only(SymbolType::Function)),
+      ["top"]
     );
-    let grep = SupportLang::TypeScript.ast_grep(source);
-    let names = function_filtered
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(names, vec!["top"]);
-
-    let exported_source = r#"
+    let source = r#"
 export function exported() {}
 function hidden() {}
 class Service {
@@ -950,32 +951,22 @@ class Service {
   }
 }
 "#;
-    let exported_filtered = combined_for_lang(
-      SupportLang::TypeScript,
-      OutlineExtractorOptions {
-        exported: OutlineFlagFilter::Yes,
-        ..Default::default()
-      },
+    assert_eq!(
+      filtered_names(
+        SupportLang::TypeScript,
+        source,
+        OutlineExtractorOptions {
+          exported: OutlineFlagFilter::Yes,
+          ..Default::default()
+        }
+      ),
+      ["exported"]
     );
-    let grep = SupportLang::TypeScript.ast_grep(exported_source);
-    let names = exported_filtered
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(names, vec!["exported"]);
   }
 
   #[test]
   fn python_function_filter_keeps_class_methods_out_of_top_level() {
-    let combined = combined_for_lang(
-      SupportLang::Python,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Function]),
-        ..Default::default()
-      },
-    );
-    let grep = SupportLang::Python.ast_grep(
-      r#"
+    let source = r#"
 def top():
     def nested():
         pass
@@ -986,27 +977,16 @@ class Service:
 
     async def async_method(self):
         pass
-"#,
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::Python, source, only(SymbolType::Function)),
+      ["top"]
     );
-
-    let names = combined
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(names, vec!["top"]);
   }
 
   #[test]
   fn typescript_variable_filter_keeps_typed_lets_and_guards_nested_scopes() {
-    let combined = combined_for_lang(
-      SupportLang::TypeScript,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Variable]),
-        ..Default::default()
-      },
-    );
-    let grep = SupportLang::TypeScript.ast_grep(
-      r#"
+    let source = r#"
 const constant: number = 1;
 let variable: number = 2;
 let untyped = 3;
@@ -1020,27 +1000,16 @@ class Service {
     let nested: number = 5;
   }
 }
-"#,
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::TypeScript, source, only(SymbolType::Variable)),
+      ["variable", "untyped"]
     );
-
-    let names = combined
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(names, vec!["variable", "untyped"]);
   }
 
   #[test]
   fn tsx_variable_filter_keeps_typed_lets_and_guards_nested_scopes() {
-    let combined = combined_for_lang(
-      SupportLang::Tsx,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Variable]),
-        ..Default::default()
-      },
-    );
-    let grep = SupportLang::Tsx.ast_grep(
-      r#"
+    let source = r#"
 const constant: number = 1;
 let variable: number = 2;
 let untyped = 3;
@@ -1060,14 +1029,27 @@ class Service {
     let methodLocal: number = 6;
   }
 }
-"#,
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::Tsx, source, only(SymbolType::Variable)),
+      ["variable", "untyped"]
     );
+  }
 
-    let names = combined
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(names, vec!["variable", "untyped"]);
+  fn assert_c_declarations(source: &str, kind: SymbolType, expected: &[(&str, &[&str])]) {
+    let grep = SupportLang::C.ast_grep(source);
+    let combined = combined_for_lang(SupportLang::C, only(kind));
+    let items = combined.extract(grep.root()).collect::<Vec<_>>();
+    assert_eq!(items.len(), expected.len());
+    for (item, &(name, members)) in items.iter().zip(expected) {
+      assert_eq!(item.entry.name, name);
+      let names = item
+        .members
+        .iter()
+        .map(|m| m.entry.name.as_ref())
+        .collect::<Vec<_>>();
+      assert_eq!(names, members);
+    }
   }
 
   #[test]
@@ -1085,68 +1067,16 @@ int helper(int value) {
   return value;
 }
 "#;
-    let struct_combined = combined_for_lang(
-      SupportLang::C,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Struct]),
-        ..Default::default()
-      },
+    assert_c_declarations(
+      source,
+      SymbolType::Struct,
+      &[("Config", &["value"]), ("Value", &["data"])],
     );
-    let grep = SupportLang::C.ast_grep(source);
-    let structs = struct_combined.extract(grep.root()).collect::<Vec<_>>();
-    let struct_names = structs
-      .iter()
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(struct_names, vec!["Config", "Value"]);
+    assert_c_declarations(source, SymbolType::Enum, &[("Mode", &["Fast", "Slow"])]);
     assert_eq!(
-      structs
-        .iter()
-        .map(|item| {
-          item
-            .members
-            .iter()
-            .map(|member| member.entry.name.to_string())
-            .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>(),
-      vec![vec!["value"], vec!["data"]]
+      filtered_names(SupportLang::C, source, only(SymbolType::Function)),
+      ["helper"]
     );
-
-    let enum_combined = combined_for_lang(
-      SupportLang::C,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Enum]),
-        ..Default::default()
-      },
-    );
-    let enums = enum_combined.extract(grep.root()).collect::<Vec<_>>();
-    let enum_names = enums
-      .iter()
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(enum_names, vec!["Mode"]);
-    assert_eq!(
-      enums[0]
-        .members
-        .iter()
-        .map(|member| member.entry.name.to_string())
-        .collect::<Vec<_>>(),
-      vec!["Fast", "Slow"]
-    );
-
-    let function_combined = combined_for_lang(
-      SupportLang::C,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Function]),
-        ..Default::default()
-      },
-    );
-    let functions = function_combined
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(functions, vec!["helper"]);
   }
 
   #[test]
@@ -1161,19 +1091,14 @@ export enum ExportedEnum { A }
 class PrivateClass {}
 "#;
     for language in [SupportLang::TypeScript, SupportLang::Tsx] {
-      let combined = combined_for_lang(
-        language,
-        OutlineExtractorOptions {
-          exported: OutlineFlagFilter::No,
-          ..Default::default()
-        },
+      let options = OutlineExtractorOptions {
+        exported: OutlineFlagFilter::No,
+        ..Default::default()
+      };
+      assert_eq!(
+        filtered_names(language, source, options),
+        ["privateFunction", "PrivateClass"]
       );
-      let grep = language.ast_grep(source);
-      let names = combined
-        .extract(grep.root())
-        .map(|item| item.entry.name.to_string())
-        .collect::<Vec<_>>();
-      assert_eq!(names, vec!["privateFunction", "PrivateClass"]);
     }
   }
 
@@ -1185,73 +1110,17 @@ union U { int x; } u;
 enum E { A, B } e;
 struct Bar { int y; };
 "#;
-    let struct_combined = combined_for_lang(
-      SupportLang::C,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Struct]),
-        ..Default::default()
-      },
+    assert_c_declarations(
+      source,
+      SymbolType::Struct,
+      &[("Foo", &["x"]), ("U", &["x"]), ("Bar", &["y"])],
     );
-    let grep = SupportLang::C.ast_grep(source);
-    let structs = struct_combined.extract(grep.root()).collect::<Vec<_>>();
-    assert_eq!(
-      structs
-        .iter()
-        .map(|item| item.entry.name.to_string())
-        .collect::<Vec<_>>(),
-      vec!["Foo", "U", "Bar"]
-    );
-    assert_eq!(
-      structs
-        .iter()
-        .map(|item| {
-          item
-            .members
-            .iter()
-            .map(|member| member.entry.name.to_string())
-            .collect::<Vec<_>>()
-        })
-        .collect::<Vec<_>>(),
-      vec![vec!["x"], vec!["x"], vec!["y"]]
-    );
-
-    let enum_combined = combined_for_lang(
-      SupportLang::C,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Enum]),
-        ..Default::default()
-      },
-    );
-    let grep = SupportLang::C.ast_grep(source);
-    let enums = enum_combined.extract(grep.root()).collect::<Vec<_>>();
-    assert_eq!(
-      enums
-        .iter()
-        .map(|item| item.entry.name.to_string())
-        .collect::<Vec<_>>(),
-      vec!["E"]
-    );
-    assert_eq!(
-      enums[0]
-        .members
-        .iter()
-        .map(|member| member.entry.name.to_string())
-        .collect::<Vec<_>>(),
-      vec!["A", "B"]
-    );
+    assert_c_declarations(source, SymbolType::Enum, &[("E", &["A", "B"])]);
   }
 
   #[test]
   fn python_class_filter_keeps_nested_classes_out_of_top_level() {
-    let combined = combined_for_lang(
-      SupportLang::Python,
-      OutlineExtractorOptions {
-        symbol_types: Some(vec![SymbolType::Class]),
-        ..Default::default()
-      },
-    );
-    let grep = SupportLang::Python.ast_grep(
-      r#"
+    let source = r#"
 def factory():
     class Local:
         pass
@@ -1259,13 +1128,10 @@ def factory():
 class Top:
     class Nested:
         pass
-"#,
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::Python, source, only(SymbolType::Class)),
+      ["Top"]
     );
-
-    let names = combined
-      .extract(grep.root())
-      .map(|item| item.entry.name.to_string())
-      .collect::<Vec<_>>();
-    assert_eq!(names, vec!["Top"]);
   }
 }
