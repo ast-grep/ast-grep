@@ -71,7 +71,7 @@ pub struct SerializableOutlineCommon<L> {
 }
 
 impl<L: Language> SerializableOutlineCommon<L> {
-  fn into_rule_config(self) -> SerializableRuleConfig<L> {
+  pub(crate) fn into_rule_config(self) -> SerializableRuleConfig<L> {
     SerializableRuleConfig {
       core: self.matcher,
       fix: None,

@@ -38,8 +38,10 @@ pub const DEFAULT_OUTLINE_RULES: &str = concat!(
 mod tests {
   use super::DEFAULT_OUTLINE_RULES;
   use crate::{
-    combined_extractor::CombinedExtractors, extractor::parse_outline_rules, model::SymbolType,
-    options::OutlineExtractorOptions,
+    combined_extractor::CombinedExtractors,
+    extractor::parse_outline_rules,
+    model::SymbolType,
+    options::{OutlineExtractorOptions, OutlineFlagFilter},
   };
   use ast_grep_core::tree_sitter::LanguageExt;
   use ast_grep_language::SupportLang;
@@ -49,10 +51,17 @@ mod tests {
   }
 
   fn rust_combined_with(options: OutlineExtractorOptions) -> CombinedExtractors<SupportLang> {
+    combined_for_lang(SupportLang::Rust, options)
+  }
+
+  fn combined_for_lang(
+    language: SupportLang,
+    options: OutlineExtractorOptions,
+  ) -> CombinedExtractors<SupportLang> {
     let rules = parse_outline_rules::<SupportLang>(DEFAULT_OUTLINE_RULES)
       .expect("builtin outline rules should deserialize")
       .into_iter()
-      .filter(|rule| rule.common().language == SupportLang::Rust)
+      .filter(|rule| rule.common().language == language)
       .collect::<Vec<_>>();
     CombinedExtractors::try_from_rules(rules, options, &Default::default())
       .expect("rules should compile")
@@ -826,6 +835,303 @@ pub static mut SHARED: u32 = 0;
           true
         ),
       ]
+    );
+  }
+
+  fn only(symbol_type: SymbolType) -> OutlineExtractorOptions {
+    OutlineExtractorOptions {
+      symbol_types: Some(vec![symbol_type]),
+      ..Default::default()
+    }
+  }
+
+  fn filtered_names(
+    language: SupportLang,
+    source: &str,
+    options: OutlineExtractorOptions,
+  ) -> Vec<String> {
+    let combined = combined_for_lang(language, options);
+    let grep = language.ast_grep(source);
+    combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.into_owned())
+      .collect()
+  }
+
+  #[test]
+  fn rust_function_filter_keeps_nested_functions_and_methods_out_of_top_level() {
+    let source = r#"
+const INIT: () = {
+  fn nested_in_const() {}
+};
+
+fn top() {
+  fn nested() {}
+}
+
+mod api {
+  pub fn module_fn() {}
+}
+
+struct Service;
+
+impl Service {
+  fn private_method(&self) {}
+  pub fn public_method(&self) {}
+}
+
+trait Contract {
+  fn required(&self);
+  fn provided(&self) {}
+}
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::Rust, source, only(SymbolType::Function)),
+      ["top"]
+    );
+  }
+
+  #[test]
+  fn rust_exported_filter_keeps_impl_methods_out_of_top_level() {
+    let source = r#"
+pub fn exported() {}
+
+fn private() {}
+
+mod api {
+  pub fn module_fn() {}
+}
+
+struct Service;
+
+impl Service {
+  pub fn public_method(&self) {}
+  fn private_method(&self) {}
+}
+
+trait Contract {
+  fn required(&self);
+}
+"#;
+    assert_eq!(
+      filtered_names(
+        SupportLang::Rust,
+        source,
+        OutlineExtractorOptions {
+          exported: OutlineFlagFilter::Yes,
+          ..Default::default()
+        }
+      ),
+      ["exported"]
+    );
+  }
+
+  #[test]
+  fn typescript_function_and_export_filters_keep_members_out_of_top_level() {
+    let source = r#"
+function top() {
+  function nested() {}
+}
+
+class Service {
+  method() {}
+  private privateMethod() {}
+}
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::TypeScript, source, only(SymbolType::Function)),
+      ["top"]
+    );
+    let source = r#"
+export function exported() {}
+function hidden() {}
+class Service {
+  method() {
+    function nested() {}
+  }
+}
+"#;
+    assert_eq!(
+      filtered_names(
+        SupportLang::TypeScript,
+        source,
+        OutlineExtractorOptions {
+          exported: OutlineFlagFilter::Yes,
+          ..Default::default()
+        }
+      ),
+      ["exported"]
+    );
+  }
+
+  #[test]
+  fn python_function_filter_keeps_class_methods_out_of_top_level() {
+    let source = r#"
+def top():
+    def nested():
+        pass
+
+class Service:
+    def method(self):
+        pass
+
+    async def async_method(self):
+        pass
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::Python, source, only(SymbolType::Function)),
+      ["top"]
+    );
+  }
+
+  #[test]
+  fn typescript_variable_filter_keeps_typed_lets_and_guards_nested_scopes() {
+    let source = r#"
+const constant: number = 1;
+let variable: number = 2;
+let untyped = 3;
+
+function container() {
+  let local: number = 4;
+}
+
+class Service {
+  method() {
+    let nested: number = 5;
+  }
+}
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::TypeScript, source, only(SymbolType::Variable)),
+      ["variable", "untyped"]
+    );
+  }
+
+  #[test]
+  fn tsx_variable_filter_keeps_typed_lets_and_guards_nested_scopes() {
+    let source = r#"
+const constant: number = 1;
+let variable: number = 2;
+let untyped = 3;
+
+function Container() {
+  let local: number = 4;
+  return null;
+}
+
+const Component = () => {
+  let nested: number = 5;
+  return null;
+};
+
+class Service {
+  method() {
+    let methodLocal: number = 6;
+  }
+}
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::Tsx, source, only(SymbolType::Variable)),
+      ["variable", "untyped"]
+    );
+  }
+
+  fn assert_c_declarations(source: &str, kind: SymbolType, expected: &[(&str, &[&str])]) {
+    let grep = SupportLang::C.ast_grep(source);
+    let combined = combined_for_lang(SupportLang::C, only(kind));
+    let items = combined.extract(grep.root()).collect::<Vec<_>>();
+    assert_eq!(items.len(), expected.len());
+    for (item, &(name, members)) in items.iter().zip(expected) {
+      assert_eq!(item.entry.name, name);
+      let names = item
+        .members
+        .iter()
+        .map(|m| m.entry.name.as_ref())
+        .collect::<Vec<_>>();
+      assert_eq!(names, members);
+    }
+  }
+
+  #[test]
+  fn c_type_definition_filters_keep_top_level_types_and_hide_nested_scopes() {
+    let source = r#"
+typedef struct Config { int value; } Config;
+typedef union Value { int data; } Value;
+typedef enum Mode { Fast, Slow } Mode;
+
+int count;
+
+int helper(int value) {
+  struct Local { int x; } local;
+  enum Inner { A } inner;
+  return value;
+}
+"#;
+    assert_c_declarations(
+      source,
+      SymbolType::Struct,
+      &[("Config", &["value"]), ("Value", &["data"])],
+    );
+    assert_c_declarations(source, SymbolType::Enum, &[("Mode", &["Fast", "Slow"])]);
+    assert_eq!(
+      filtered_names(SupportLang::C, source, only(SymbolType::Function)),
+      ["helper"]
+    );
+  }
+
+  #[test]
+  fn typescript_and_tsx_private_filter_keeps_exported_declarations_out() {
+    let source = r#"
+export function exportedFunction() {}
+function privateFunction() {}
+export class ExportedClass {}
+export interface ExportedInterface {}
+export type ExportedType = number;
+export enum ExportedEnum { A }
+class PrivateClass {}
+"#;
+    for language in [SupportLang::TypeScript, SupportLang::Tsx] {
+      let options = OutlineExtractorOptions {
+        exported: OutlineFlagFilter::No,
+        ..Default::default()
+      };
+      assert_eq!(
+        filtered_names(language, source, options),
+        ["privateFunction", "PrivateClass"]
+      );
+    }
+  }
+
+  #[test]
+  fn c_declaration_wrapper_filters_keep_embedded_types() {
+    let source = r#"
+struct Foo { int x; } foo;
+union U { int x; } u;
+enum E { A, B } e;
+struct Bar { int y; };
+"#;
+    assert_c_declarations(
+      source,
+      SymbolType::Struct,
+      &[("Foo", &["x"]), ("U", &["x"]), ("Bar", &["y"])],
+    );
+    assert_c_declarations(source, SymbolType::Enum, &[("E", &["A", "B"])]);
+  }
+
+  #[test]
+  fn python_class_filter_keeps_nested_classes_out_of_top_level() {
+    let source = r#"
+def factory():
+    class Local:
+        pass
+
+class Top:
+    class Nested:
+        pass
+"#;
+    assert_eq!(
+      filtered_names(SupportLang::Python, source, only(SymbolType::Class)),
+      ["Top"]
     );
   }
 }
