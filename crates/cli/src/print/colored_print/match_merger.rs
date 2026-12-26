@@ -33,6 +33,7 @@ impl<'a> MatchMerger<'a> {
     let start_line = display.start_line;
     if start_line <= self.last_end_line + self.context.1 as usize {
       let last_end_offset = self.last_end_offset;
+      self.last_end_line = nm.end_pos().line() + 1;
       self.last_end_offset = nm.range().end;
       self.last_trailing = display.trailing;
       Some(last_end_offset)
