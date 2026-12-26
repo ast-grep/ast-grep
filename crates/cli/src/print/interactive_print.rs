@@ -57,12 +57,13 @@ impl InteractivePrinter {
     if diffs.contents.is_empty() {
       return Ok(());
     }
-    let new_content = apply_rewrite(diffs);
+    let new_content = apply_rewrite(&diffs);
     if self.from_stdin {
       println!("{new_content}");
       Ok(())
     } else {
-      write_atomically(path, &new_content).with_context(|| EC::WriteFile(path.to_path_buf()))
+      write_atomically(path, &diffs.old_source, &new_content)
+        .with_context(|| EC::WriteFile(path.to_path_buf()))
     }
   }
 
@@ -92,7 +93,9 @@ impl InteractivePrinter {
   fn process_diffs(&mut self, diffs: Diffs<Buffer>) -> Result<()> {
     let path = diffs.path.clone();
     let (confirmed, quit) = process_diffs_interactive(self, diffs)?;
+    let count = confirmed.contents.len();
     self.rewrite_action(confirmed, &path)?;
+    self.committed_cnt = self.committed_cnt.saturating_add(count);
     if quit {
       Err(anyhow::anyhow!(EC::ExitInteractiveEditing))
     } else {
@@ -102,7 +105,7 @@ impl InteractivePrinter {
 }
 
 /// Replace a writable source file only after the replacement is fully written.
-fn write_atomically(path: &Path, content: &str) -> Result<()> {
+fn write_atomically(path: &Path, original: &str, content: &str) -> Result<()> {
   let path = path.canonicalize()?;
   // Check source write access without truncating it, and close the handle before replacing it.
   let permissions = std::fs::OpenOptions::new()
@@ -114,6 +117,11 @@ fn write_atomically(path: &Path, content: &str) -> Result<()> {
   let mut temp = tempfile::NamedTempFile::new_in(parent)?;
   temp.write_all(content.as_bytes())?;
   temp.as_file().set_permissions(permissions)?;
+  // An editor may have saved changes while the user reviewed other matches.
+  anyhow::ensure!(
+    std::fs::read(&path)? == original.as_bytes(),
+    "File changed during review. Pending fixes were not applied. Rerun ast-grep to review them again."
+  );
   temp.persist(path).map_err(|error| error.error)?;
   Ok(())
 }
@@ -322,7 +330,6 @@ fn process_diffs_interactive(
     };
     end = to_confirm.range.end;
     confirmed.push(smallvec![to_confirm]);
-    interactive.committed_cnt = interactive.committed_cnt.saturating_add(1);
   }
   let diffs = Diffs {
     path,
@@ -388,13 +395,13 @@ fn print_diff_and_prompt_action(
   })
 }
 
-fn apply_rewrite(diffs: Diffs<()>) -> String {
+fn apply_rewrite(diffs: &Diffs<()>) -> String {
   let mut new_content = String::new();
-  let old_content = diffs.old_source;
+  let old_content = &diffs.old_source;
   let mut start = 0;
-  for mut diff_list in diffs.contents {
-    let diff = diff_list.remove(0);
-    let range = diff.range;
+  for diff_list in &diffs.contents {
+    let diff = &diff_list[0];
+    let range = &diff.range;
     new_content.push_str(&old_content[start..range.start]);
     new_content.push_str(&diff.replacement);
     start = range.end;
@@ -472,6 +479,21 @@ language: TypeScript
   }
 
   #[test]
+  fn test_rewrite_preserves_edits_saved_during_review() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("test.html");
+    let original = "<script>var a = 1</script>\n<script>var b = 2</script>";
+    let pending = original.replace("var a", "let a");
+    let saved = original.replace("var b", "const b");
+    std::fs::write(&path, &saved)?;
+
+    let err = write_atomically(&path, original, &pending).unwrap_err();
+    assert!(err.to_string().contains("File changed"));
+    assert_eq!(std::fs::read_to_string(&path)?, saved);
+    Ok(())
+  }
+
+  #[test]
   fn test_apply_rewrite() {
     let root = AstGrep::new("let a = () => c++", SupportLang::TypeScript.into());
     let mut config = make_rule(
@@ -486,7 +508,7 @@ fix: ($B, lifecycle.update(['$A']))",
     let matcher = config.matcher;
     let fixer = config.fixer.remove(0);
     let diffs = make_diffs(&root, matcher, &fixer);
-    let ret = apply_rewrite(diffs);
+    let ret = apply_rewrite(&diffs);
     assert_eq!(ret, "let a = () => (c++, lifecycle.update(['c']))");
   }
 
@@ -499,7 +521,7 @@ fix: ($B, lifecycle.update(['$A']))",
       &Fixer::from_str::<SgLang>("$A", &SupportLang::TypeScript.into())
         .expect("fixer must compile"),
     );
-    let ret = apply_rewrite(diffs);
+    let ret = apply_rewrite(&diffs);
     assert_eq!("Some(1)", ret);
   }
 
@@ -513,7 +535,7 @@ fix: ($B, lifecycle.update(['$A']))",
       &Fixer::from_str::<SgLang>("$A", &SupportLang::TypeScript.into())
         .expect("fixer must compile"),
     );
-    let ret = apply_rewrite(diffs);
+    let ret = apply_rewrite(&diffs);
     assert_eq!("\n\n\n1", ret);
   }
 

@@ -289,9 +289,10 @@ impl PathWorker for RunWithInferredLang {
     )?;
     self.trace.print_file(path, lang)?;
     let mut ret = Vec::with_capacity(items.len());
+    let mut diffs = vec![];
     let rewrite_str = self.arg.rewrite.as_ref();
 
-    for unit in items {
+    for unit in &items {
       let i_lang = unit.grep.lang();
       let rewrite = rewrite_str
         .map(|s| Fixer::from_str(s, i_lang))
@@ -301,11 +302,12 @@ impl PathWorker for RunWithInferredLang {
           eprintln!("╰▻ {e}");
           None
         });
-      let Some(processed) = match_one_file(processor, &unit, &rewrite)? else {
+      let Some(processed) = match_one_file(processor, unit, &rewrite, &mut diffs)? else {
         continue;
       };
       ret.push(processed);
     }
+    ret.extend(print_file_diffs(processor, path, diffs)?);
     Ok(ret)
   }
 }
@@ -388,12 +390,14 @@ impl PathWorker for RunWithSpecificLang {
     let filtered = filter_file_pattern(path, path_lang, root_matcher, sub_matcher)?;
     self.stats.print_file(path, path_lang)?;
     let mut ret = Vec::with_capacity(filtered.len());
-    for unit in filtered {
-      let Some(processed) = match_one_file(processor, &unit, &self.rewrite)? else {
+    let mut diffs = vec![];
+    for unit in &filtered {
+      let Some(processed) = match_one_file(processor, unit, &self.rewrite, &mut diffs)? else {
         continue;
       };
       ret.push(processed);
     }
+    ret.extend(print_file_diffs(processor, path, diffs)?);
     Ok(ret)
   }
 }
@@ -422,10 +426,12 @@ impl StdInWorker for RunWithSpecificLang {
     Ok(vec![processed])
   }
 }
-fn match_one_file<T, P: PrintProcessor<T>>(
+/// Prints the matches of one unit, or collects them into `diffs` if there is a rewrite.
+fn match_one_file<'a, T, P: PrintProcessor<T>>(
   processor: &P,
-  match_unit: &MatchUnit<impl Matcher>,
+  match_unit: &'a MatchUnit<impl Matcher>,
   rewrite: &Option<Fixer>,
+  diffs: &mut Vec<Diff<'a>>,
 ) -> Result<Option<T>> {
   let MatchUnit {
     path,
@@ -438,13 +444,24 @@ fn match_one_file<T, P: PrintProcessor<T>>(
   if matches.peek().is_none() {
     return Ok(None);
   }
-  let ret = if let Some(rewrite) = rewrite {
-    let diffs = matches.map(|m| Diff::generate(m, matcher, rewrite));
-    processor.print_diffs(diffs.collect(), path)?
-  } else {
-    processor.print_matches(matches.collect(), path)?
-  };
-  Ok(Some(ret))
+  if let Some(rewrite) = rewrite {
+    diffs.extend(matches.map(|m| Diff::generate(m, matcher, rewrite)));
+    return Ok(None);
+  }
+  processor.print_matches(matches.collect(), path).map(Some)
+}
+
+/// Injected languages edit the same file, so their diffs must be applied together.
+fn print_file_diffs<T>(
+  processor: &impl PrintProcessor<T>,
+  path: &Path,
+  mut diffs: Vec<Diff>,
+) -> Result<Option<T>> {
+  if diffs.is_empty() {
+    return Ok(None);
+  }
+  diffs.sort_by_key(|diff| diff.node_match.range().start);
+  processor.print_diffs(diffs, path).map(Some)
 }
 
 #[cfg(test)]
