@@ -305,6 +305,25 @@ fn test_sg_scan_inline_rules() -> Result<()> {
   Ok(())
 }
 
+#[test]
+fn test_sg_scan_stdin_suppression_rules() -> Result<()> {
+  let inline_rules = "{id: test, language: ts, rule: {pattern: console.log($A)}}";
+  let cases = [
+    ("no-suppress-all", "console.log(123) // ast-grep-ignore"),
+    ("unused-suppression", "foo() // ast-grep-ignore: test"),
+  ];
+  for (id, src) in cases {
+    Command::new(cargo_bin!())
+      .args(["scan", "--stdin", "--inline-rules", inline_rules])
+      .arg(format!("--error={id}"))
+      .write_stdin(src)
+      .assert()
+      .failure()
+      .stdout(contains(id));
+  }
+  Ok(())
+}
+
 const MULTI_RULES: &str = "
 id: rule-1
 language: TypeScript

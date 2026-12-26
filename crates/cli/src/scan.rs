@@ -326,6 +326,8 @@ impl PathWorker for ScanWithConfig {
 
 struct ScanStdin {
   rules: Vec<RuleConfig<SgLang>>,
+  unused_suppression_rule: RuleConfig<SgLang>,
+  no_suppress_all_rule: RuleConfig<SgLang>,
   // TODO: remove this
   error_count: AtomicUsize,
   max_diagnostics_shown: Option<usize>,
@@ -344,8 +346,12 @@ impl ScanStdin {
     } else {
       return Err(anyhow::anyhow!(EC::RuleNotSpecified));
     };
+    let unused_suppression_rule = unused_suppression_rule_config(&arg, &overwrite);
+    let no_suppress_all_rule = no_suppress_all_rule_config(&overwrite);
     Ok(Self {
       rules,
+      unused_suppression_rule,
+      no_suppress_all_rule,
       error_count: AtomicUsize::new(0),
       max_diagnostics_shown: arg.max_results.map(usize::from),
     })
@@ -383,7 +389,9 @@ impl StdInWorker for ScanStdin {
       return Ok(vec![]);
     };
     let lang = first_rule.language;
-    let combined = CombinedScan::new(self.rules.iter().collect());
+    let mut combined = CombinedScan::new(self.rules.iter().collect());
+    combined.set_unused_suppression_rule(&self.unused_suppression_rule);
+    combined.set_no_suppress_all_rule(&self.no_suppress_all_rule);
     let grep = lang.ast_grep(src);
     let path = Path::new("STDIN");
     let file_content = grep.source();
