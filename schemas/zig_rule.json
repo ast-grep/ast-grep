@@ -655,7 +655,8 @@
             "sentinel"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SerializableMatches": {
       "anyOf": [

@@ -737,7 +737,8 @@
             "consequence"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SerializableMatches": {
       "anyOf": [

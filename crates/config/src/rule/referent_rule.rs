@@ -481,6 +481,7 @@ mod test {
           },
           stop_by: SerializableStopBy::End,
           field: None,
+          unknown_keys: Default::default(),
         },
         &env,
       )

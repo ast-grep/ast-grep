@@ -738,7 +738,8 @@
             "update"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SerializableMatches": {
       "anyOf": [

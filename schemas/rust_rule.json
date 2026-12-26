@@ -806,7 +806,8 @@
             "type_parameters"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SerializableMatches": {
       "anyOf": [
