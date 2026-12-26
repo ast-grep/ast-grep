@@ -1,5 +1,6 @@
 use super::deserialize_env::DeserializeEnv;
 use super::stop_by::{SerializableStopBy, StopBy};
+use crate::DenyUnknownKeys;
 use crate::rule::{Rule, RuleSerializeError, SerializableRule};
 use ast_grep_core::language::Language;
 use ast_grep_core::meta_var::MetaVarEnv;
@@ -11,8 +12,9 @@ use std::borrow::Cow;
 use std::collections::HashSet;
 
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[serde(rename_all = "camelCase")]
 #[schemars(
+  deny_unknown_fields,
   description = "A relational rule object, which is a Rule object with two additional fields stopBy and field."
 )]
 pub struct Relation {
@@ -21,6 +23,20 @@ pub struct Relation {
   #[serde(default)]
   pub stop_by: SerializableStopBy,
   pub field: Option<String>,
+  // Must be the last flattened field so the rule consumes its keys first.
+  #[serde(flatten, deserialize_with = "deny_unknown_relation_keys")]
+  #[schemars(skip)]
+  pub(crate) unknown_keys: DenyUnknownKeys,
+}
+
+fn deny_unknown_relation_keys<'de, D: serde::Deserializer<'de>>(
+  deserializer: D,
+) -> Result<DenyUnknownKeys, D::Error> {
+  const FIELDS: &[&str] = &[
+    "pattern", "kind", "regex", "nthChild", "range", "inside", "has", "precedes", "follows", "all",
+    "any", "not", "matches", "stopBy", "field",
+  ];
+  DenyUnknownKeys::with_fields(deserializer, FIELDS)
 }
 
 fn field_name_to_id<L: Language>(
@@ -742,12 +758,17 @@ mod test {
     let Err(err) = crate::from_str::<SerializableRule>(src) else {
       panic!("unknown key `stopby` should be rejected");
     };
-    assert!(err.to_string().contains("unknown field `stopby`"), "{err}");
+    let err = err.to_string();
+    assert!(err.contains("unknown field `stopby`"), "{err}");
+    assert!(err.contains("stopBy"), "{err}");
+    assert!(!err.contains("language"), "{err}");
     let src = "kind: call_expression\nhas:\n  kind: identifier\n  regx: ^foo$\n";
+    assert!(crate::from_str::<SerializableRule>(src).is_err());
+    let src = "follows: { precedes: { kind: identifier, stopby: end } }";
     assert!(crate::from_str::<SerializableRule>(src).is_err());
     let src = "template: ''\nexpandEnd:\n  kind: ','\n  stopby: end\n";
     assert!(crate::from_str::<crate::fixer::SerializableFixer>(src).is_err());
-    let src = "kind: identifier\ninside:\n  kind: program\n  stopBy: end\n  field: body\n";
+    let src = "kind: identifier\ninside:\n  kind: program\n  stopBy: neighbor\n  field: body\n";
     assert!(crate::from_str::<SerializableRule>(src).is_ok());
   }
 
@@ -820,8 +841,9 @@ mod test {
     let env = DeserializeEnv::new(TS::Tsx);
     let relation = Relation {
       rule: crate::from_str("pattern: test").unwrap(),
-      stop_by: SerializableStopBy::End,
+      stop_by: SerializableStopBy::Neighbor,
       field: Some("invalid_field".to_string()),
+      unknown_keys: Default::default(),
     };
     let inside = Inside::try_new(relation, &env);
     assert!(inside.is_err());

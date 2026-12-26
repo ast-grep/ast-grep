@@ -152,7 +152,16 @@ pub struct DenyUnknownKeys;
 
 impl<'de> Deserialize<'de> for DenyUnknownKeys {
   fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-    struct UnknownKeysVisitor;
+    Self::with_fields(deserializer, RULE_CONFIG_FIELDS)
+  }
+}
+
+impl DenyUnknownKeys {
+  pub(crate) fn with_fields<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+    fields: &'static [&'static str],
+  ) -> Result<Self, D::Error> {
+    struct UnknownKeysVisitor(&'static [&'static str]);
     impl<'de> serde::de::Visitor<'de> for UnknownKeysVisitor {
       type Value = DenyUnknownKeys;
       fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
@@ -163,12 +172,12 @@ impl<'de> Deserialize<'de> for DenyUnknownKeys {
         mut map: A,
       ) -> Result<Self::Value, A::Error> {
         match map.next_key::<String>()? {
-          Some(key) => Err(serde::de::Error::unknown_field(&key, RULE_CONFIG_FIELDS)),
+          Some(key) => Err(serde::de::Error::unknown_field(&key, self.0)),
           None => Ok(DenyUnknownKeys),
         }
       }
     }
-    deserializer.deserialize_map(UnknownKeysVisitor)
+    deserializer.deserialize_map(UnknownKeysVisitor(fields))
   }
 }
 
