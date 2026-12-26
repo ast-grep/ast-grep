@@ -251,6 +251,7 @@ impl Rule {
       Rule::Any(any) => any.inner().iter().any(|r| r.check_cyclic(id)),
       Rule::Not(not) => not.inner().check_cyclic(id),
       Rule::Matches(rule) => rule.check_cyclic(id),
+      Rule::NthChild(n) => n.check_cyclic(id),
       _ => false,
     }
   }

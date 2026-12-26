@@ -75,7 +75,8 @@ impl GlobalRules {
       let rule = map.get(id).unwrap();
       // TODO: we can skip check here because insertion order
       // is guaranteed in deserialize_env
-      if rule.check_cyclic(id) {
+      // A plain reference to a local utility shadows the enclosing global.
+      if !rule.registration.local.0.contains_key(id) && rule.check_cyclic(id) {
         return Err(ReferentRuleError::CyclicRule(id.to_string()));
       }
     }
