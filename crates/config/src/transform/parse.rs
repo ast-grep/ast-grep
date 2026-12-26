@@ -130,10 +130,12 @@ fn to_replace(decomposed: DecomposedTransString) -> Result<Replace<String>, Pars
   debug_assert_eq!(decomposed.func, "replace");
   let mut replace = None;
   let mut by = None;
+  let mut first_only = false;
   for (key, value) in decomposed.args {
     match key {
       "replace" => replace = Some(value),
       "by" => by = Some(value),
+      "firstOnly" => first_only = yaml_from_str(value)?,
       _ => return Err(ParseTransError::InvalidArg(key.to_string())),
     }
   }
@@ -144,6 +146,7 @@ fn to_replace(decomposed: DecomposedTransString) -> Result<Replace<String>, Pars
     source: decomposed.source.to_string(),
     replace: Regex::new(&replace)?,
     by: yaml_from_str(by)?,
+    first_only,
   })
 }
 fn to_substring(decomposed: DecomposedTransString) -> Result<Substring<String>, ParseTransError> {
@@ -261,6 +264,16 @@ mod test {
     assert_eq!(replace.source, "$A");
     assert_eq!(replace.replace.as_str(), "^.+");
     assert_eq!(replace.by, ", ");
+    assert!(!replace.first_only);
+  }
+
+  #[test]
+  fn test_parse_replace_first_only() {
+    let trans = Trans::from_str("replace($A, replace=x, by=y, firstOnly=true)").unwrap();
+    let Trans::Replace(replace) = trans else {
+      panic!("Expected Replace transformation");
+    };
+    assert!(replace.first_only);
   }
 
   #[test]

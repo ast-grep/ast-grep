@@ -968,6 +968,10 @@
         "by": {
           "description": "the replacement string",
           "type": "string"
+        },
+        "firstOnly": {
+          "description": "Replace only the first match. By default, all matches are replaced.",
+          "type": "boolean"
         }
       },
       "additionalProperties": false,
