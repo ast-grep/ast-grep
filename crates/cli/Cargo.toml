@@ -51,7 +51,7 @@ serde_json = "1.0.116"
 serde-saphyr.workspace = true
 serde-sarif = "0.8.0"
 similar = { version = "3.0.0", features = ["inline"] }
-smallvec = "1.13.2"
+smallvec = "2.0.0"
 tempfile = "3.10.1"
 tokio = { version = "1.37.0", features = ["rt-multi-thread", "io-std"] }
 clap_complete = "4.5.2"
