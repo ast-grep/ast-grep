@@ -245,9 +245,12 @@ impl NthChild {
       parent
         .children()
         .filter(|n| n.is_named())
-        .filter_map(|child| {
+        // A relational ofRule can return a different node. Count the candidate itself.
+        .filter(|child| {
           let mut probe = Cow::Borrowed(env);
-          rule.match_node_with_env(child, &mut probe)
+          rule
+            .match_node_with_env(child.clone(), &mut probe)
+            .is_some()
         })
         .collect()
     } else {
@@ -426,6 +429,23 @@ has:
       matched.get_env().get_match("A").map(|n| n.text()),
       Some(Cow::Borrowed("2"))
     );
+  }
+
+  #[test]
+  fn test_of_rule_has_counts_the_parent() {
+    let rule = deser("nthChild: { position: 2, ofRule: { has: { kind: number } } }");
+    let grep = TS::Tsx.ast_grep("[[1], [2]]");
+    let matched = grep.root().find(rule).expect("second array should match");
+    assert_eq!(matched.text(), "[2]");
+  }
+
+  #[test]
+  fn test_of_rule_precedes_counts_the_candidate() {
+    let rule =
+      deser("nthChild: { position: 1, ofRule: { precedes: { kind: number, stopBy: end } } }");
+    let grep = TS::Tsx.ast_grep("[1, 2, 3]");
+    let matched = grep.root().find(rule).expect("first number should match");
+    assert_eq!(matched.text(), "1");
   }
 
   fn parse(s: &str) -> FunctionalPosition {
