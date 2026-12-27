@@ -136,10 +136,9 @@ pub(crate) fn parse_meta_var<L: Language>(
   lang: &L,
 ) -> Result<MetaVariable, TransformError> {
   let source = lang.pre_process_pattern(src);
-  if let Some(var) = lang.extract_meta_var(&source) {
-    Ok(var)
-  } else {
-    Err(TransformError::MalformedVar(src.to_string()))
+  match lang.extract_meta_var(&source) {
+    Some(var @ (MetaVariable::Capture(_, _) | MetaVariable::MultiCapture(_))) => Ok(var),
+    _ => Err(TransformError::MalformedVar(src.to_string())),
   }
 }
 
@@ -207,7 +206,9 @@ impl Trans<MetaVariable> {
     match s {
       MV::Capture(v, _) => v,
       MV::MultiCapture(v) => v,
-      MV::Dropped(_) | MV::Multiple => panic!("transform var must be named"),
+      MV::Dropped(_) | MV::Multiple => {
+        unreachable!("parse_meta_var rejects unnamed transform vars")
+      }
     }
   }
 }
@@ -245,6 +246,40 @@ mod test {
     match str_trans.parse(&TypeScript::Tsx) {
       Err(TransformError::MalformedVar(n)) => assert_eq!(n, "WRONG"),
       _ => panic!("should be malformed var"),
+    }
+  }
+
+  #[test]
+  fn test_transform_rejects_unnamed_source_vars() {
+    for src in ["$_", "$_FOO", "$$_", "$$_FOO", "$$$", "$$$_", "$$$_ARGS"] {
+      for yaml in [
+        format!("substring: {{ source: {src} }}"),
+        format!("replace: {{ source: {src}, replace: a, by: b }}"),
+        format!("convert: {{ source: {src}, toCase: upperCase }}"),
+        format!("rewrite: {{ source: {src}, rewriters: [r] }}"),
+      ] {
+        let trans = parse(&yaml).expect("should parse yaml");
+        match trans.parse(&TypeScript::Tsx) {
+          Err(TransformError::MalformedVar(n)) => assert_eq!(n, src),
+          _ => panic!("expected MalformedVar for `{yaml}`"),
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn test_transform_deserialize_unnamed_source_does_not_panic() {
+    for src in ["$_", "$_FOO", "$$_", "$$$", "$$$_ARGS"] {
+      let mut map = HashMap::new();
+      map.insert(
+        "OUT".into(),
+        Transformation::Simplied(format!("substring({src}, startChar=1)")),
+      );
+      let env = DeserializeEnv::new(TypeScript::Tsx);
+      match Transform::deserialize(&map, &env) {
+        Err(TransformError::MalformedVar(n)) => assert_eq!(n, src),
+        _ => panic!("expected MalformedVar for string transform source `{src}`"),
+      }
     }
   }
 
