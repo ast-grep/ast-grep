@@ -1,3 +1,4 @@
+use super::referent_rule::UtilityRef;
 use super::{DeserializeEnv, Rule, RuleSerializeError, SerializableRule};
 
 use ast_grep_core::language::Language;
@@ -280,8 +281,11 @@ impl NthChild {
     }
   }
 
-  pub(crate) fn check_cyclic(&self, id: &str) -> bool {
-    self.of_rule.as_ref().is_some_and(|r| r.check_cyclic(id))
+  pub(super) fn check_cyclic(&self, target: UtilityRef<'_>) -> bool {
+    self
+      .of_rule
+      .as_ref()
+      .is_some_and(|r| r.check_cyclic(target))
   }
 
   pub fn verify_util(&self) -> Result<(), RuleSerializeError> {

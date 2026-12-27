@@ -562,6 +562,60 @@ rule:
     ));
   }
 
+  const WRAP_TEMPLATE: &str = "
+- id: wrap
+  arguments: [BODY]
+  language: Tsx
+  rule: {matches: BODY}
+";
+
+  #[test]
+  fn test_nth_child_argument_distinguishes_local_references_from_calls() {
+    let parse = |of_rule: &str| {
+      get_matcher_with_globals(
+        &format!(
+          "
+rule:
+  kind: number
+  matches:
+    wrap:
+      BODY:
+        nthChild: {{position: 1, ofRule: {of_rule}}}
+utils:
+  wrap: {{kind: number}}
+"
+        ),
+        WRAP_TEMPLATE,
+      )
+    };
+    let matcher = parse("{matches: wrap}").unwrap();
+    let grep = TypeScript::Tsx.ast_grep("[1, 2]");
+    assert_eq!(grep.root().find(matcher).unwrap().text(), "1");
+
+    let nested_call = parse("{matches: {wrap: {BODY: {kind: number}}}}");
+    assert!(matches!(
+      nested_call,
+      Err(RuleCoreError::Rule(RuleSerializeError::MatchesReference(
+        ReferentRuleError::CyclicRule(id)
+      ))) if id == "wrap"
+    ));
+  }
+
+  #[test]
+  fn test_local_utility_can_call_same_named_global_template() {
+    let matcher = get_matcher_with_globals(
+      "
+rule: {matches: wrap}
+utils:
+  wrap: {matches: {wrap: {BODY: {kind: number}}}}
+",
+      WRAP_TEMPLATE,
+    )
+    .unwrap();
+    let grep = TypeScript::Tsx.ast_grep("1");
+    assert!(grep.root().find(matcher).is_some());
+  }
+
   #[test]
   fn test_parameterized_global_call_cycle_in_argument_rule() {
     let ret = get_matcher_with_globals(

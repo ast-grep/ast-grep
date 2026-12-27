@@ -1,5 +1,5 @@
 use super::parameterized_util::{validate_utility_arguments, validate_utility_id};
-use super::referent_rule::{GlobalRules, ReferentRuleError, RuleRegistration};
+use super::referent_rule::{GlobalRules, ReferentRuleError, RuleRegistration, UtilityRef};
 use crate::check_var::CheckHint;
 use crate::maybe::Maybe;
 use crate::rule::{
@@ -76,15 +76,18 @@ trait DependentRule: Sized {
 
 impl DependentRule for SerializableRule {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
-    visit_dependencies(self, sorter, |_| true)
+    visit_dependencies(self, sorter, |dep| matches!(dep, UtilityRef::Plain(_)))
   }
 }
 
 impl<L: Language> DependentRule for ParsedGlobalRule<L> {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
     // Plain references resolve to parameters and local utilities before globals.
-    let is_global = |id: &String| {
-      !self.params.contains(id)
+    let is_global = |dep: UtilityRef<'_>| {
+      let UtilityRef::Plain(id) = dep else {
+        return true;
+      };
+      !self.params.iter().any(|param| param == id)
         && !self
           .core
           .utils
@@ -170,18 +173,20 @@ impl<'a, T: DependentRule> TopologicalSort<'a, T> {
 fn visit_dependencies<'a, T: DependentRule>(
   rule: &'a SerializableRule,
   sort: &mut TopologicalSort<'a, T>,
-  is_dependency: impl Fn(&String) -> bool + Copy,
+  is_dependency: impl Fn(UtilityRef<'a>) -> bool + Copy,
 ) -> OrderResult<()> {
   if let Maybe::Present(matches) = &rule.matches {
     match matches {
       SerializableMatches::Id(id) => {
-        if is_dependency(id) {
+        if is_dependency(UtilityRef::Plain(id)) {
           sort.visit(id)?;
         }
       }
       SerializableMatches::Call(call) => {
         for (callee, args) in call.iter() {
-          sort.visit(callee)?;
+          if is_dependency(UtilityRef::Call(callee)) {
+            sort.visit(callee)?;
+          }
           for arg in args.values() {
             visit_dependencies(arg, sort, is_dependency)?;
           }

@@ -76,7 +76,7 @@ impl GlobalRules {
       // TODO: we can skip check here because insertion order
       // is guaranteed in deserialize_env
       // A plain reference to a local utility shadows the enclosing global.
-      if !rule.registration.local.0.contains_key(id) && rule.check_cyclic(id) {
+      if !rule.registration.local.0.contains_key(id) && rule.check_cyclic(UtilityRef::Plain(id)) {
         return Err(ReferentRuleError::CyclicRule(id.to_string()));
       }
     }
@@ -141,7 +141,7 @@ impl RuleRegistration {
     let rule = map.get(id).unwrap();
     // TODO: we can skip check here because insertion order
     // is guaranteed in deserialize_env
-    if rule.check_cyclic(id) {
+    if rule.check_cyclic(UtilityRef::Plain(id)) {
       return Err(ReferentRuleError::CyclicRule(id.to_string()));
     }
     Ok(())
@@ -239,6 +239,13 @@ impl ReferentArgs {
       exported_vars,
     }
   }
+}
+
+/// Plain references can resolve locally. Calls always name global templates.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum UtilityRef<'a> {
+  Plain(&'a str),
+  Call(&'a str),
 }
 
 #[derive(Clone)]
@@ -347,13 +354,14 @@ impl ReferentRule {
     }
   }
 
-  pub(crate) fn check_cyclic(&self, id: &str) -> bool {
+  pub(super) fn check_cyclic(&self, target: UtilityRef<'_>) -> bool {
     match &self.format {
       ReferentFormat::Args(args) => {
-        self.rule_id == id || args.args.values().any(|arg| arg.check_cyclic(id))
+        target == UtilityRef::Call(&self.rule_id)
+          || args.args.values().any(|arg| arg.check_cyclic(target))
       }
       ReferentFormat::Param => false,
-      ReferentFormat::IdRef => self.rule_id == id,
+      ReferentFormat::IdRef => target == UtilityRef::Plain(&self.rule_id),
     }
   }
 }

@@ -17,7 +17,7 @@ pub use stop_by::StopBy;
 use crate::maybe::Maybe;
 use nth_child::{NthChild, NthChildError, SerializableNthChild};
 use range::{RangeMatcher, RangeMatcherError, SerializableRange};
-use referent_rule::{ReferentRule, ReferentRuleError};
+use referent_rule::{ReferentRule, ReferentRuleError, UtilityRef};
 use relational_rule::{Follows, Has, Inside, Precedes};
 
 use ast_grep_core::language::Language;
@@ -245,13 +245,13 @@ pub enum Rule {
 
 impl Rule {
   /// Check if it has a cyclic referent rule with the id.
-  pub(crate) fn check_cyclic(&self, id: &str) -> bool {
+  fn check_cyclic(&self, target: UtilityRef<'_>) -> bool {
     match self {
-      Rule::All(all) => all.inner().iter().any(|r| r.check_cyclic(id)),
-      Rule::Any(any) => any.inner().iter().any(|r| r.check_cyclic(id)),
-      Rule::Not(not) => not.inner().check_cyclic(id),
-      Rule::Matches(rule) => rule.check_cyclic(id),
-      Rule::NthChild(n) => n.check_cyclic(id),
+      Rule::All(all) => all.inner().iter().any(|r| r.check_cyclic(target)),
+      Rule::Any(any) => any.inner().iter().any(|r| r.check_cyclic(target)),
+      Rule::Not(not) => not.inner().check_cyclic(target),
+      Rule::Matches(rule) => rule.check_cyclic(target),
+      Rule::NthChild(n) => n.check_cyclic(target),
       _ => false,
     }
   }
