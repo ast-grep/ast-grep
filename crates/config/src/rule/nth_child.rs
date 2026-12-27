@@ -6,6 +6,7 @@ use ast_grep_core::meta_var::MetaVarEnv;
 use ast_grep_core::{Doc, Matcher, Node};
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashSet;
 
 use bit_set::BitSet;
@@ -194,6 +195,35 @@ pub struct NthChild {
   reverse: bool,
 }
 
+// A sibling relation can move to another node and still restart the same
+// ofRule scan. Track the parent because every child probes the entire list.
+thread_local! {
+  static ACTIVE_SCANS: RefCell<Vec<(*const NthChild, usize)>> = const { RefCell::new(Vec::new()) };
+}
+
+struct SiblingScan;
+
+impl SiblingScan {
+  fn enter(rule: &NthChild, parent: usize) -> Option<Self> {
+    ACTIVE_SCANS.with_borrow_mut(|stack| {
+      let key = (std::ptr::from_ref(rule), parent);
+      if stack.contains(&key) {
+        return None;
+      }
+      stack.push(key);
+      Some(Self)
+    })
+  }
+}
+
+impl Drop for SiblingScan {
+  fn drop(&mut self) {
+    ACTIVE_SCANS.with_borrow_mut(|stack| {
+      stack.pop();
+    });
+  }
+}
+
 impl NthChild {
   pub(crate) fn try_parse(text: &str, reverse: bool) -> Result<Self, NthChildError> {
     let simple = NthChildSimple::Functional(text.to_string());
@@ -239,8 +269,10 @@ impl NthChild {
     env: &mut Cow<MetaVarEnv<'t, D>>,
   ) -> Option<usize> {
     let parent = node.parent()?;
+    let _scan;
     //  only consider named children
     let mut children: Vec<_> = if let Some(rule) = &self.of_rule {
+      _scan = SiblingScan::enter(self, parent.node_id())?;
       // if of_rule is present, only consider children that match the rule.
       // Probe each sibling against a throwaway clone of the env so a binding
       // from one sibling cannot leak into the next: otherwise a metavar-bearing
