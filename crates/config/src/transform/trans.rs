@@ -73,11 +73,19 @@ pub struct Replace<T> {
   pub replace: Regex,
   /// the replacement string
   pub by: String,
+  /// Replace only the first match. By default, all matches are replaced.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub first_only: bool,
 }
 impl Replace<MetaVariable> {
   fn compute<D: Doc>(&self, ctx: &mut Ctx<'_, '_, D>) -> Option<String> {
     let text = get_text_from_env(&self.source, ctx)?;
-    Some(self.replace.replace_all(&text, &self.by).into_owned())
+    let result = if self.first_only {
+      self.replace.replace(&text, &self.by)
+    } else {
+      self.replace.replace_all(&text, &self.by)
+    };
+    Some(result.into_owned())
   }
 }
 
@@ -143,6 +151,7 @@ impl Trans<String> {
         source: parse_meta_var(&r.source, lang)?,
         replace: r.replace.clone(),
         by: r.by.clone(),
+        first_only: r.first_only,
       }),
       T::Substring(s) => T::Substring(Substring {
         source: parse_meta_var(&s.source, lang)?,
@@ -293,6 +302,22 @@ mod test {
     )?;
     let actual = get_transformed("let a = 123", "let a= $A", &trans).ok_or(())?;
     assert_eq!(actual, "bbb");
+    Ok(())
+  }
+
+  #[test]
+  fn test_replace_first_only() -> R {
+    let trans = parse(
+      r#"
+      replace:
+        source: "$A"
+        replace: '(\d)'
+        by: 'b$1'
+        firstOnly: true
+    "#,
+    )?;
+    let actual = get_transformed("let a = 123", "let a = $A", &trans).ok_or(())?;
+    assert_eq!(actual, "b123");
     Ok(())
   }
 
