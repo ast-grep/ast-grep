@@ -69,6 +69,50 @@ rule:
     pattern: $NAME
 name: $NAME
 ---
+id: c-typedef-struct
+language: C
+role: item
+symbolType: struct
+rule:
+  kind: type_definition
+  all:
+    - has:
+        field: type
+        any:
+          - kind: struct_specifier
+          - kind: union_specifier
+        not:
+          has:
+            field: name
+            kind: type_identifier
+    - has:
+        field: declarator
+        any:
+          - { kind: type_identifier, pattern: $NAME }
+          - has: { stopBy: end, kind: type_identifier, pattern: $NAME }
+name: $NAME
+---
+id: c-typedef-enum
+language: C
+role: item
+symbolType: enum
+rule:
+  kind: type_definition
+  all:
+    - has:
+        field: type
+        kind: enum_specifier
+        not:
+          has:
+            field: name
+            kind: type_identifier
+    - has:
+        field: declarator
+        any:
+          - { kind: type_identifier, pattern: $NAME }
+          - has: { stopBy: end, kind: type_identifier, pattern: $NAME }
+name: $NAME
+---
 id: c-global-variable
 language: C
 role: item
@@ -95,7 +139,7 @@ isExported: true
 id: c-struct-field
 language: C
 role: member
-parentRuleIds: [c-struct, c-union]
+parentRuleIds: [c-struct, c-union, c-typedef-struct]
 symbolType: field
 rule:
   kind: field_declaration
@@ -110,7 +154,7 @@ isPublic: true
 id: c-enum-member
 language: C
 role: member
-parentRuleIds: [c-enum]
+parentRuleIds: [c-enum, c-typedef-enum]
 symbolType: enumMember
 rule:
   kind: enumerator

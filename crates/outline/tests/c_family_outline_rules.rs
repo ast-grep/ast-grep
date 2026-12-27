@@ -109,6 +109,38 @@ int helper(int value) { return value; }
 }
 
 #[test]
+fn c_rules_name_anonymous_types_by_their_typedef() {
+  const RULES: &str = include_str!("../src/default_rules/c.yml");
+  common::assert_outline_snapshot(
+    SupportLang::C,
+    RULES,
+    r#"
+typedef struct { int x; int y; } Point, *PointRef;
+typedef struct { int *data; } *Handle;
+typedef union { int i; float f; } Number;
+typedef enum { Red, Green } Color;
+typedef struct Node { struct Node *next; } NodeAlias;
+typedef unsigned int uint;
+"#,
+    r#"
+- Struct item exported Point
+  - Field public x
+  - Field public y
+- Struct item exported Handle
+  - Field public data
+- Struct item exported Number
+  - Field public i
+  - Field public f
+- Enum item exported Color
+  - EnumMember public Red
+  - EnumMember public Green
+- Struct item exported Node
+  - Field public next
+"#,
+  );
+}
+
+#[test]
 fn cpp_rules_parse_and_extract_native_shapes() {
   const RULES: &str = include_str!("../src/default_rules/cpp.yml");
   common::assert_outline_snapshot(
