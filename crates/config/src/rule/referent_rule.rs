@@ -81,6 +81,16 @@ impl GlobalRules {
     }
     Ok(())
   }
+
+  pub(crate) fn verify_utils(&self) -> Result<(), crate::RuleCoreError> {
+    for rule in self.rules.0.values() {
+      crate::check_var::check_utils_defined(rule)?;
+    }
+    for template in self.templates.0.values() {
+      crate::check_var::check_utils_defined(&template.matcher)?;
+    }
+    Ok(())
+  }
 }
 
 #[derive(Clone, Default)]
@@ -159,6 +169,13 @@ impl RuleRegistration {
       }
     }
     ret
+  }
+
+  pub(crate) fn verify_local_utils(&self) -> Result<(), crate::rule::RuleSerializeError> {
+    for rule in self.local.0.values() {
+      rule.verify_util()?;
+    }
+    Ok(())
   }
 
   pub(crate) fn has_util(&self, id: &str) -> bool {
