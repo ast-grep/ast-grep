@@ -38,10 +38,16 @@ fn into_map<L: Language>(
   rules: Vec<SerializableGlobalRule<L>>,
 ) -> Result<HashMap<String, ParsedGlobalRule<L>>, RuleSerializeError> {
   let mut parsed = HashMap::new();
-  for rule in rules {
+  for mut rule in rules {
     validate_utility_id(&rule.id)?;
     let params = rule.arguments.unwrap_or_default();
     validate_utility_arguments(&rule.id, &params)?;
+    // Parameters always shadow same-named utilities in this template.
+    if let Some(utils) = &mut rule.core.utils {
+      for param in &params {
+        utils.remove(param);
+      }
+    }
     if parsed.contains_key(&rule.id) {
       return Err(RuleSerializeError::MatchesReference(
         ReferentRuleError::DuplicateRule(rule.id),
@@ -76,12 +82,7 @@ trait DependentRule: Sized {
 
 impl DependentRule for SerializableRule {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
-    let scope = sorter.local_scope;
-    visit_dependencies(
-      self,
-      sorter,
-      |dep| matches!(dep, UtilityRef::Plain(id) if !scope.is_some_and(|s| s.has_current_param(id))),
-    )
+    visit_dependencies(self, sorter, |dep| matches!(dep, UtilityRef::Plain(_)))
   }
 }
 
@@ -125,27 +126,26 @@ impl DependentRule for Trans<MetaVariable> {
 /// it is used to report cyclic dependency errors in rules/transformation
 struct TopologicalSort<'a, T: DependentRule> {
   maps: &'a HashMap<String, T>,
-  local_scope: Option<&'a RuleRegistration>,
   order: Vec<&'a str>,
   // bool stands for if the rule has completed visit
   seen: HashMap<&'a str, bool>,
 }
 
 impl<'a, T: DependentRule> TopologicalSort<'a, T> {
-  fn get_order(
-    maps: &'a HashMap<String, T>,
-    local_scope: Option<&'a RuleRegistration>,
-  ) -> OrderResult<Vec<&'a str>> {
-    let mut sorter = Self {
+  fn get_order(maps: &HashMap<String, T>) -> OrderResult<Vec<&str>> {
+    let mut top_sort = TopologicalSort::new(maps);
+    for key in maps.keys() {
+      top_sort.visit(key)?;
+    }
+    Ok(top_sort.order)
+  }
+
+  fn new(maps: &'a HashMap<String, T>) -> Self {
+    Self {
       maps,
-      local_scope,
       order: vec![],
       seen: HashMap::new(),
-    };
-    for key in maps.keys() {
-      sorter.visit(key)?;
     }
-    Ok(sorter.order)
   }
 
   fn visit(&mut self, key: &'a str) -> OrderResult<()> {
@@ -244,7 +244,7 @@ impl<L: Language> DeserializeEnv<L> {
     utils: &HashMap<String, SerializableRule>,
   ) -> Result<Self, RuleSerializeError> {
     validate_local_utils(utils)?;
-    let order = TopologicalSort::get_order(utils, Some(&self.registration))
+    let order = TopologicalSort::get_order(utils)
       .map_err(ReferentRuleError::CyclicRule)
       .map_err(RuleSerializeError::MatchesReference)?;
     for id in order {
@@ -261,7 +261,7 @@ impl<L: Language> DeserializeEnv<L> {
   ) -> Result<GlobalRules, RuleCoreError> {
     let registration = GlobalRules::default();
     let utils = into_map(utils)?;
-    let order = TopologicalSort::get_order(&utils, None)
+    let order = TopologicalSort::get_order(&utils)
       .map_err(ReferentRuleError::CyclicRule)
       .map_err(RuleSerializeError::from)?;
     for id in order {
@@ -288,7 +288,7 @@ impl<L: Language> DeserializeEnv<L> {
     &self,
     trans: &'a HashMap<String, Trans<MetaVariable>>,
   ) -> Result<Vec<&'a str>, String> {
-    TopologicalSort::get_order(trans, None)
+    TopologicalSort::get_order(trans)
   }
 
   pub fn with_globals(self, globals: &GlobalRules) -> Self {
