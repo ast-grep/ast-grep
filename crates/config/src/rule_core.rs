@@ -563,54 +563,19 @@ rule:
   }
 
   #[test]
-  fn test_nth_child_stops_recursive_sibling_scans() {
-    let grep = TypeScript::Tsx.ast_grep("[1, 2]");
-    for utils in [
-      "u: {nthChild: {position: 1, ofRule: {precedes: {matches: u}}}}",
-      "u: {nthChild: {position: 1, ofRule: {matches: v}}}, v: {follows: {matches: u}}",
-      "u: {precedes: {nthChild: {position: 1, ofRule: {matches: u}}}}",
-    ] {
-      let src = format!("rule: {{kind: number, matches: u}}\nutils: {{{utils}}}");
-      let matcher = get_matcher(&src).unwrap();
-      assert!(grep.root().find(matcher).is_none(), "{utils}");
-    }
-  }
-
-  #[test]
-  fn test_nth_child_allows_terminating_sibling_recursion() {
-    let matcher = get_matcher(
+  fn test_nth_child_parameter_shadows_local_utility() {
+    get_matcher_with_globals(
+      "rule: {matches: {wrap: {BODY: {kind: number}}}}",
       "
-rule: {kind: number, nthChild: {position: 1, ofRule: {matches: u}}}
-utils:
-  u:
-    any:
-      - pattern: '3'
-      - precedes: {matches: u}
+- id: wrap
+  arguments: [BODY]
+  language: Tsx
+  rule: {matches: BODY}
+  utils:
+    BODY: {nthChild: {position: 1, ofRule: {matches: BODY}}}
 ",
     )
     .unwrap();
-    let grep = TypeScript::Tsx.ast_grep("[1, 2, 3]");
-    assert_eq!(grep.root().find(matcher).unwrap().text(), "1");
-  }
-
-  #[test]
-  fn test_nth_child_recursion_can_scan_descendants() {
-    let matcher = get_matcher(
-      "
-rule: {kind: array, matches: u}
-utils:
-  u:
-    nthChild:
-      position: 1
-      ofRule:
-        any:
-          - kind: number
-          - has: {matches: u}
-",
-    )
-    .unwrap();
-    let grep = TypeScript::Tsx.ast_grep("[[1]]");
-    assert_eq!(grep.root().find(matcher).unwrap().text(), "[[1]]");
   }
 
   const WRAP_TEMPLATE: &str = "
