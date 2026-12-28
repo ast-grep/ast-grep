@@ -2,7 +2,9 @@ use super::parameterized_util::{validate_utility_arguments, validate_utility_id}
 use super::referent_rule::{GlobalRules, ReferentRuleError, RuleRegistration};
 use crate::check_var::CheckHint;
 use crate::maybe::Maybe;
-use crate::rule::{self, Rule, RuleSerializeError, SerializableMatches, SerializableRule};
+use crate::rule::{
+  self, Rule, RuleSerializeError, SerializableMatches, SerializableNthChild, SerializableRule,
+};
 use crate::rule_core::{RuleCoreError, SerializableRuleCore};
 use crate::transform::Trans;
 use ast_grep_core::meta_var::MetaVariable;
@@ -161,9 +163,9 @@ fn visit_dependent_rule_ids_with_params<'a, T: DependentRule>(
   sort: &mut TopologicalSort<'a, T>,
   params: Option<&[String]>,
 ) -> OrderResult<()> {
-  // Only traverse composite rules (matches/all/any/not). Relational sub-rules
-  // (has/inside/precedes/follows) are intentionally skipped because they will
-  // not introduce recursion.
+  // Only traverse rules that apply to the same node (matches/all/any/not and
+  // nthChild's ofRule). Relational sub-rules (has/inside/precedes/follows) are
+  // intentionally skipped because they will not introduce recursion.
   if let Maybe::Present(matches) = &rule.matches {
     match matches {
       SerializableMatches::Id(id) => {
@@ -193,6 +195,13 @@ fn visit_dependent_rule_ids_with_params<'a, T: DependentRule>(
   }
   if let Maybe::Present(not) = &rule.not {
     visit_dependent_rule_ids_with_params(not, sort, params)?;
+  }
+  if let Maybe::Present(SerializableNthChild::Complex {
+    of_rule: Some(of_rule),
+    ..
+  }) = &rule.nth_child
+  {
+    visit_dependent_rule_ids_with_params(of_rule, sort, params)?;
   }
   Ok(())
 }
@@ -397,6 +406,46 @@ local-rule-b:
       ))
     ));
     Ok(())
+  }
+
+  #[test]
+  fn test_cyclic_nth_child_of_rule() {
+    let utils = from_str(
+      "
+local-rule-a:
+  nthChild: {position: 1, ofRule: {matches: local-rule-b}}
+local-rule-b:
+  matches: local-rule-a",
+    )
+    .expect("failed to parse utils");
+    let ret = DeserializeEnv::new(TypeScript::Tsx).with_utils(&utils);
+    assert!(matches!(
+      ret,
+      Err(RuleSerializeError::MatchesReference(
+        ReferentRuleError::CyclicRule(_)
+      ))
+    ));
+  }
+
+  #[test]
+  fn test_global_cyclic_nth_child_of_rule() {
+    let globals: Vec<SerializableGlobalRule<TypeScript>> = from_str(
+      r"
+- id: self-ref
+  language: Tsx
+  rule:
+    kind: number
+    nthChild: {position: 1, ofRule: {matches: self-ref}}
+",
+    )
+    .expect("failed to parse globals");
+    let ret = DeserializeEnv::parse_global_utils(globals);
+    assert!(matches!(
+      ret,
+      Err(RuleCoreError::Rule(RuleSerializeError::MatchesReference(
+        ReferentRuleError::CyclicRule(_)
+      )))
+    ));
   }
 
   #[test]
