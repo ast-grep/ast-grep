@@ -46,7 +46,7 @@ pub enum TransformError {
   Cyclic(String),
   #[error("Transform var `{0}` has already defined.")]
   AlreadyDefined(String),
-  #[error("source `{0}` should be $-prefixed.")]
+  #[error("source `{0}` should be a named $-prefixed meta-variable.")]
   MalformedVar(String),
 }
 
