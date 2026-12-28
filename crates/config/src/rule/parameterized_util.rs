@@ -13,7 +13,7 @@
 //! utilities. Local `utils:` entries cannot declare parameters.
 
 use super::deserialize_env::DeserializeEnv;
-use super::referent_rule::{ReferentRule, ReferentRuleError, RegistrationRef, UtilityRef};
+use super::referent_rule::{ReferentRule, ReferentRuleError, RegistrationRef};
 use super::{Rule, RuleSerializeError, SerializableRule, deserialize_rule};
 use crate::RuleCore;
 
@@ -167,10 +167,7 @@ fn lower_utility_call<L: Language>(
     })?;
   validate_utility_args(&callee, template_params, &args)?;
   let lowered_args = lower_utility_args(args, env)?;
-  if lowered_args
-    .values()
-    .any(|arg| arg.check_cyclic(UtilityRef::Call(&callee)))
-  {
+  if lowered_args.values().any(|arg| arg.check_cyclic(&callee)) {
     return Err(ReferentRuleError::CyclicRule(callee).into());
   }
   let matches = ReferentRule::new(callee.clone(), lowered_args, &env.registration);

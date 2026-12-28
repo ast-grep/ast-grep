@@ -1,5 +1,5 @@
 use super::parameterized_util::{validate_utility_arguments, validate_utility_id};
-use super::referent_rule::{GlobalRules, ReferentRuleError, RuleRegistration, UtilityRef};
+use super::referent_rule::{GlobalRules, ReferentRuleError, RuleRegistration};
 use crate::check_var::CheckHint;
 use crate::maybe::Maybe;
 use crate::rule::{
@@ -38,16 +38,10 @@ fn into_map<L: Language>(
   rules: Vec<SerializableGlobalRule<L>>,
 ) -> Result<HashMap<String, ParsedGlobalRule<L>>, RuleSerializeError> {
   let mut parsed = HashMap::new();
-  for mut rule in rules {
+  for rule in rules {
     validate_utility_id(&rule.id)?;
     let params = rule.arguments.unwrap_or_default();
     validate_utility_arguments(&rule.id, &params)?;
-    // Parameters always shadow same-named utilities in this template.
-    if let Some(utils) = &mut rule.core.utils {
-      for param in &params {
-        utils.remove(param);
-      }
-    }
     if parsed.contains_key(&rule.id) {
       return Err(RuleSerializeError::MatchesReference(
         ReferentRuleError::DuplicateRule(rule.id),
@@ -82,33 +76,21 @@ trait DependentRule: Sized {
 
 impl DependentRule for SerializableRule {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
-    visit_dependencies(self, sorter, |dep| matches!(dep, UtilityRef::Plain(_)))
+    visit_dependent_rule_ids_with_params(self, sorter, None)
   }
 }
 
 impl<L: Language> DependentRule for ParsedGlobalRule<L> {
   fn visit_dependency<'a>(&'a self, sorter: &mut TopologicalSort<'a, Self>) -> OrderResult<()> {
-    // Plain references resolve to parameters and local utilities before globals.
-    let is_global = |dep: UtilityRef<'_>| {
-      let UtilityRef::Plain(id) = dep else {
-        return true;
-      };
-      !self.params.iter().any(|param| param == id)
-        && !self
-          .core
-          .utils
-          .as_ref()
-          .is_some_and(|utils| utils.contains_key(id))
-    };
-    visit_dependencies(&self.core.rule, sorter, is_global)?;
+    visit_dependent_rule_ids_with_params(&self.core.rule, sorter, Some(&self.params))?;
     if let Some(constraints) = &self.core.constraints {
       for rule in constraints.values() {
-        visit_dependencies(rule, sorter, is_global)?;
+        visit_dependent_rule_ids_with_params(rule, sorter, Some(&self.params))?;
       }
     }
     if let Some(utils) = &self.core.utils {
       for rule in utils.values() {
-        visit_dependencies(rule, sorter, is_global)?;
+        visit_dependent_rule_ids_with_params(rule, sorter, Some(&self.params))?;
       }
     }
     Ok(())
@@ -176,25 +158,26 @@ impl<'a, T: DependentRule> TopologicalSort<'a, T> {
   }
 }
 
-fn visit_dependencies<'a, T: DependentRule>(
+fn visit_dependent_rule_ids_with_params<'a, T: DependentRule>(
   rule: &'a SerializableRule,
   sort: &mut TopologicalSort<'a, T>,
-  is_dependency: impl Fn(UtilityRef<'a>) -> bool + Copy,
+  params: Option<&[String]>,
 ) -> OrderResult<()> {
+  // Only traverse rules that apply to the same node (matches/all/any/not and
+  // nthChild's ofRule). Relational sub-rules (has/inside/precedes/follows) are
+  // intentionally skipped because they will not introduce recursion.
   if let Maybe::Present(matches) = &rule.matches {
     match matches {
       SerializableMatches::Id(id) => {
-        if is_dependency(UtilityRef::Plain(id)) {
+        if !params.is_some_and(|params| params.contains(id)) {
           sort.visit(id)?;
         }
       }
       SerializableMatches::Call(call) => {
         for (callee, args) in call.iter() {
-          if is_dependency(UtilityRef::Call(callee)) {
-            sort.visit(callee)?;
-          }
+          sort.visit(callee)?;
           for arg in args.values() {
-            visit_dependencies(arg, sort, is_dependency)?;
+            visit_dependent_rule_ids_with_params(arg, sort, params)?;
           }
         }
       }
@@ -202,24 +185,23 @@ fn visit_dependencies<'a, T: DependentRule>(
   }
   if let Maybe::Present(all) = &rule.all {
     for sub in all {
-      visit_dependencies(sub, sort, is_dependency)?;
+      visit_dependent_rule_ids_with_params(sub, sort, params)?;
     }
   }
   if let Maybe::Present(any) = &rule.any {
     for sub in any {
-      visit_dependencies(sub, sort, is_dependency)?;
+      visit_dependent_rule_ids_with_params(sub, sort, params)?;
     }
   }
   if let Maybe::Present(not) = &rule.not {
-    visit_dependencies(not, sort, is_dependency)?;
+    visit_dependent_rule_ids_with_params(not, sort, params)?;
   }
   if let Maybe::Present(SerializableNthChild::Complex {
     of_rule: Some(of_rule),
     ..
   }) = &rule.nth_child
   {
-    // Like `not`, `ofRule` can evaluate the same node again.
-    visit_dependencies(of_rule, sort, is_dependency)?;
+    visit_dependent_rule_ids_with_params(of_rule, sort, params)?;
   }
   Ok(())
 }
@@ -460,33 +442,6 @@ local-rule-b:
     let ret = DeserializeEnv::parse_global_utils(globals);
     assert!(matches!(
       ret,
-      Err(RuleCoreError::Rule(RuleSerializeError::MatchesReference(
-        ReferentRuleError::CyclicRule(_)
-      )))
-    ));
-  }
-
-  #[test]
-  fn test_global_nth_child_local_shadowing() {
-    let parse = |reference: &str, local: &str| {
-      let yaml = format!(
-        "
-- id: A
-  language: Tsx
-  rule:
-    nthChild: {{position: 1, ofRule: {{matches: {reference}}}}}
-  utils:
-    {local}: {{kind: number}}
-- id: B
-  language: Tsx
-  rule: {{matches: A}}"
-      );
-      DeserializeEnv::<TypeScript>::parse_global_utils(from_str(&yaml).unwrap())
-    };
-    parse("B", "B").expect("local B shadows global B");
-    parse("A", "A").expect("local A shadows its enclosing global");
-    assert!(matches!(
-      parse("B", "C"),
       Err(RuleCoreError::Rule(RuleSerializeError::MatchesReference(
         ReferentRuleError::CyclicRule(_)
       )))
