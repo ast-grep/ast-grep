@@ -260,22 +260,13 @@ impl<L: LSPLang> Backend<L> {
       character: column,
     } = pos_params.position;
     let ast = self.map.get(uri.as_str())?;
-    let query = (line, column, line, column);
-    // TODO: next_back is not precise, it can return a note that is larger
-    let (pos, markdown) = ast.notes.range(..=query).next_back()?;
-    // out of range check
-    if pos.0 > line || pos.2 < line {
-      return None;
-    }
-    if pos.0 == line && pos.1 > column || pos.2 == line && pos.3 < column {
-      return None;
-    }
+    let (pos, markdown) = find_hover_note(&ast.notes, line, column)?;
     Some(Hover {
       contents: HoverContents::Markup(MarkupContent {
         kind: MarkupKind::Markdown,
         value: markdown.to_string(),
       }),
-      range: Some(pos_tuple_to_range(*pos)),
+      range: Some(pos_tuple_to_range(pos)),
     })
   }
 
@@ -774,6 +765,35 @@ enum LspError {
   NoActionableFix,
 }
 
+fn note_contains(pos: &(u32, u32, u32, u32), line: u32, column: u32) -> bool {
+  if pos.0 > line || pos.2 < line {
+    return false;
+  }
+  if pos.0 == line && pos.1 > column || pos.2 == line && pos.3 < column {
+    return false;
+  }
+  true
+}
+
+fn find_hover_note(
+  notes: &Notes,
+  line: u32,
+  column: u32,
+) -> Option<((u32, u32, u32, u32), &Arc<String>)> {
+  let query = (line, column, u32::MAX, u32::MAX);
+  let mut best: Option<(&(u32, u32, u32, u32), &Arc<String>)> = None;
+  for (pos, markdown) in notes.range(..=query).rev() {
+    if !note_contains(pos, line, column) {
+      continue;
+    }
+    match best {
+      Some((best_pos, _)) if (pos.0, pos.1) < (best_pos.0, best_pos.1) => break,
+      _ => best = Some((pos, markdown)),
+    }
+  }
+  best.map(|(pos, markdown)| (*pos, markdown))
+}
+
 /// Canonicalize the deepest part of `path` that exists and append the rest,
 /// so documents that are not on disk (unsaved or deleted) still resolve.
 fn canonicalize_existing_ancestor(path: &Path) -> Option<PathBuf> {
@@ -786,5 +806,41 @@ fn canonicalize_existing_ancestor(path: &Path) -> Option<PathBuf> {
     }
     rest.push(existing.file_name()?);
     existing = existing.parent()?;
+  }
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn find_hover_note_handles_start_boundary_and_nesting() {
+    let mut notes = Notes::new();
+    notes.insert((0, 0, 5, 1), Arc::new("outer".to_string()));
+    notes.insert((0, 0, 0, 8), Arc::new("same-start-inner".to_string()));
+    notes.insert((2, 2, 2, 7), Arc::new("nested-inner".to_string()));
+
+    // Exact start picks the tightest note sharing that start position.
+    let (pos, md) = find_hover_note(&notes, 0, 0).expect("hover at shared start");
+    assert_eq!(pos, (0, 0, 0, 8));
+    assert_eq!(md.as_str(), "same-start-inner");
+
+    // Past the same-start inner note falls back to the enclosing outer note.
+    let (pos, md) = find_hover_note(&notes, 1, 0).expect("hover in outer");
+    assert_eq!(pos, (0, 0, 5, 1));
+    assert_eq!(md.as_str(), "outer");
+
+    // Exact start of nested note picks the nested note.
+    let (pos, md) = find_hover_note(&notes, 2, 2).expect("hover at nested start");
+    assert_eq!(pos, (2, 2, 2, 7));
+    assert_eq!(md.as_str(), "nested-inner");
+
+    // After nested note ends, still inside outer, falls back to outer.
+    let (pos, md) = find_hover_note(&notes, 3, 0).expect("hover after nested");
+    assert_eq!(pos, (0, 0, 5, 1));
+    assert_eq!(md.as_str(), "outer");
+
+    // Outside all notes returns None.
+    assert!(find_hover_note(&notes, 6, 0).is_none());
   }
 }
