@@ -20,7 +20,7 @@ pub enum CheckHint {
 pub fn check_rule_with_hint(rule: &RuleCore, hint: CheckHint) -> RResult<()> {
   match hint {
     CheckHint::Global => {
-      // do not check utils defined here because global rules are not yet ready
+      // global rules are verified after all of them are registered in parse_global_utils
       check_vars(rule)?;
     }
     CheckHint::Normal => {
@@ -52,11 +52,15 @@ pub fn check_rewriter_fix(
   Ok(())
 }
 
-fn check_utils_defined(rule: &RuleCore) -> RResult<()> {
+pub(crate) fn check_utils_defined(rule: &RuleCore) -> RResult<()> {
   rule.rule.verify_util()?;
   for constraint in rule.constraints.values() {
     constraint.verify_util()?;
   }
+  rule
+    .registration
+    .verify_local_utils()
+    .map_err(RuleCoreError::Utils)?;
   Ok(())
 }
 

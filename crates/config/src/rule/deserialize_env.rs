@@ -259,6 +259,7 @@ impl<L: Language> DeserializeEnv<L> {
       unsafe { registration.insert(id, matcher, has_params.then(|| parsed.params.clone())) }
         .map_err(RuleSerializeError::MatchesReference)?;
     }
+    registration.verify_utils()?;
     Ok(registration)
   }
 
@@ -484,5 +485,64 @@ wrap(BODY):
         rule::ParameterizedUtilError::InvalidUtilityId(signature)
       ))) if signature == "wrap()"
     ));
+  }
+
+  fn parse_globals(yaml: &str) -> std::result::Result<GlobalRules, RuleCoreError> {
+    let globals: Vec<SerializableGlobalRule<TypeScript>> = from_str(yaml).unwrap();
+    DeserializeEnv::parse_global_utils(globals)
+  }
+
+  #[test]
+  fn test_undefined_util_in_global_rules() {
+    let ret = parse_globals("[{id: g, language: Tsx, rule: {matches: missing}}]");
+    assert!(matches!(
+      ret,
+      Err(RuleCoreError::Rule(RuleSerializeError::MatchesReference(
+        ReferentRuleError::UndefinedUtil(name)
+      ))) if name == "missing"
+    ));
+    let ret =
+      parse_globals("[{id: g, language: Tsx, utils: {h: {matches: missing}}, rule: {matches: h}}]");
+    assert!(matches!(
+      ret,
+      Err(RuleCoreError::Utils(RuleSerializeError::MatchesReference(
+        ReferentRuleError::UndefinedUtil(name)
+      ))) if name == "missing"
+    ));
+    let ret = parse_globals(
+      "[{id: wrap, arguments: [BODY], language: Tsx, rule: {all: [{matches: BODY}, {matches: missing}]}}]",
+    );
+    assert!(matches!(
+      ret,
+      Err(RuleCoreError::Rule(RuleSerializeError::MatchesReference(
+        ReferentRuleError::UndefinedUtil(name)
+      ))) if name == "missing"
+    ));
+    let ret = parse_globals(
+      "[{id: wrap, arguments: [BODY], language: Tsx, rule: {matches: BODY}}, {id: caller, language: Tsx, rule: {matches: wrap}}]",
+    );
+    assert!(matches!(
+      ret,
+      Err(RuleCoreError::Rule(RuleSerializeError::InvalidUtils(
+        rule::ParameterizedUtilError::MissingUtilityArguments(name)
+      ))) if name == "wrap"
+    ));
+  }
+
+  #[test]
+  fn test_relational_global_utils_cross_reference() {
+    let globals = parse_globals(
+      r"
+- {id: num-in-arr, language: Tsx, rule: {kind: number, inside: {matches: arr-with-num}}}
+- {id: arr-with-num, language: Tsx, rule: {kind: array, has: {matches: num-leaf}}}
+- {id: num-leaf, language: Tsx, rule: {kind: number}}
+",
+    )
+    .expect("should parse globals");
+    let env = DeserializeEnv::new(TypeScript::Tsx).with_globals(&globals);
+    let rule = env
+      .deserialize_rule(from_str("matches: num-in-arr").unwrap())
+      .unwrap();
+    assert!(TypeScript::Tsx.ast_grep("[1]").root().find(rule).is_some());
   }
 }

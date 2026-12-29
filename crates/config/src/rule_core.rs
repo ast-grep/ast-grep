@@ -334,6 +334,28 @@ utils: { testa: {kind: bbb} }
   }
 
   #[test]
+  fn test_undefined_util_in_local_utils() {
+    let ret =
+      get_matcher("rule: { matches: helper }\nutils: { helper: { matches: undefined-util } }");
+    assert!(matches!(
+      ret,
+      Err(RuleCoreError::Utils(RuleSerializeError::MatchesReference(
+        ReferentRuleError::UndefinedUtil(name)
+      ))) if name == "undefined-util"
+    ));
+    let ret = get_matcher_with_globals(
+      "rule: { matches: helper }\nutils: { helper: { matches: wrap } }",
+      "[{ id: wrap, arguments: [BODY], language: Tsx, rule: { matches: BODY } }]",
+    );
+    assert!(matches!(
+      ret,
+      Err(RuleCoreError::Utils(RuleSerializeError::InvalidUtils(
+        crate::rule::ParameterizedUtilError::MissingUtilityArguments(name)
+      ))) if name == "wrap"
+    ));
+  }
+
+  #[test]
   fn test_cyclic_transform_error() {
     let ret = get_matcher(
       r"
