@@ -196,7 +196,7 @@ impl Matcher for Has {
         // TODO: use Pre traversal to reduce stack allocation
         node.children().find_map(|n| {
           self.inner.match_node_with_env(n.clone(), env).or_else(|| {
-            if n.matches(matcher) {
+            if n.is_leaf() || n.matches(matcher) {
               None
             } else {
               self.match_node_with_env(n, env)
@@ -572,6 +572,18 @@ mod test {
       ],
       &rule,
     );
+  }
+
+  #[test]
+  fn test_has_checks_leaves_before_stopping() {
+    let has = Has {
+      stop_by: StopBy::Rule(Rule::Kind(KindMatcher::new("identifier", TS::Tsx))),
+      inner: Rule::Pattern(Pattern::new("target", TS::Tsx)),
+      field: None,
+    };
+    let rule = make_rule("foo($$$)", Rule::Has(Box::new(has)));
+    test_found(&["foo(other, target)"], &rule);
+    test_not_found(&["foo(other)"], &rule);
   }
 
   #[test]
