@@ -130,6 +130,16 @@ rule:
 name: $NAME
 isExported: true
 ---
+id: ts-ambient-global
+language: TypeScript
+role: item
+symbolType: module
+stopBy: immediate
+rule:
+  pattern: 'declare global { $$$BODY }'
+name: global
+isExported: true
+---
 id: ts-export-function
 language: TypeScript
 role: item
@@ -695,6 +705,16 @@ rule:
         kind: string_fragment
         pattern: $NAME
 name: $NAME
+isExported: true
+---
+id: tsx-ambient-global
+language: Tsx
+role: item
+symbolType: module
+stopBy: immediate
+rule:
+  pattern: 'declare global { $$$BODY }'
+name: global
 isExported: true
 ---
 id: tsx-export-function

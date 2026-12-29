@@ -1123,6 +1123,11 @@ declare module "plain-pkg" {
 export declare module "exported-pkg" {
   export type API = string;
 }
+declare global {
+  interface Window { x: number; }
+  export interface GlobalExport {}
+  export namespace GlobalNs { interface Nested {} }
+}
 "#;
     for language in [SupportLang::TypeScript, SupportLang::Tsx] {
       let exports_only = OutlineExtractorOptions {
@@ -1140,7 +1145,8 @@ export declare module "exported-pkg" {
           "AmbientApi",
           "ExportedAmbientApi",
           "plain-pkg",
-          "exported-pkg"
+          "exported-pkg",
+          "global"
         ]
       );
       assert_eq!(

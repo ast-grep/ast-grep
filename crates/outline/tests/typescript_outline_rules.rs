@@ -261,6 +261,30 @@ export declare module "exported-package" {
 }
 
 #[test]
+fn extracts_typescript_and_tsx_global_augmentations_as_standalone_items() {
+  for lang in [SupportLang::TypeScript, SupportLang::Tsx] {
+    common::assert_outline_snapshot(
+      lang,
+      TYPESCRIPT_RULES,
+      r#"
+export {};
+declare global {
+  interface Window { x: number; }
+  export interface Foo {}
+  export namespace N { interface Nested {} }
+}
+export interface Top {}
+"#,
+      r#"
+- Module item exported exports
+- Module item exported global
+- Interface item exported Top
+"#,
+    );
+  }
+}
+
+#[test]
 fn extracts_typescript_abstract_classes_and_members() {
   common::assert_outline_signature_snapshot(
     SupportLang::TypeScript,
