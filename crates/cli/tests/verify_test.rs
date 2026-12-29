@@ -430,3 +430,41 @@ fn test_sg_test_rejects_paths_in_snapshot_ids() -> Result<()> {
   }
   Ok(())
 }
+
+#[test]
+fn test_sg_test_ignores_parent_ignore_files() -> Result<()> {
+  for ignore_file in [".gitignore", ".ignore"] {
+    let dir = setup()?;
+    std::fs::create_dir(dir.path().join(".git"))?;
+    std::fs::write(dir.path().join(ignore_file), "*.yml\n")?;
+    for explicit_dir in [false, true] {
+      let mut command = Command::new(cargo_bin!());
+      command
+        .current_dir(dir.path())
+        .args(["test", "--skip-snapshot-tests", "--color", "never"]);
+      if explicit_dir {
+        command.args(["--test-dir", "rule-tests"]);
+      }
+      command
+        .assert()
+        .success()
+        .stdout(contains("test result: ok. 1 passed; 0 failed;"));
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn test_sg_test_respects_local_ignore_files() -> Result<()> {
+  let dir = setup()?;
+  std::fs::create_dir(dir.path().join(".git"))?;
+  std::fs::write(dir.path().join("rule-tests/.gitignore"), "ignored.yml\n")?;
+  std::fs::write(dir.path().join("rule-tests/ignored.yml"), WRONG_TEST)?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["test", "--skip-snapshot-tests", "--color", "never"])
+    .assert()
+    .success()
+    .stdout(contains("test result: ok. 1 passed; 0 failed;"));
+  Ok(())
+}

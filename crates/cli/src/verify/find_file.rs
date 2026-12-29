@@ -79,6 +79,7 @@ impl HarnessBuilder<'_> {
     );
     let snapshot_path = test_path.join(relative_path);
     let walker = WalkBuilder::new(&test_path)
+      .parents(false)
       .types(config_file_type())
       .follow_links(self.follow)
       .build();
