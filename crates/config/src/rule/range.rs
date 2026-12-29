@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 
 /// Represents a zero-based character-wise position in a document
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SerializablePosition {
   /// 0-based line number in the source code
   pub line: usize,
@@ -13,6 +14,7 @@ pub struct SerializablePosition {
 
 /// Represents a position in source code using 0-based line and column numbers
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SerializableRange {
   /// start position in the source code
   pub start: SerializablePosition,
@@ -120,6 +122,13 @@ mod test {
       },
     );
     assert!(range.is_err());
+  }
+
+  #[test]
+  fn test_range_rejects_unknown_keys() {
+    use crate::from_str;
+    assert!(from_str::<SerializableRange>("{start: {line: 0, column: 1}, end: {line: 0}}").is_ok());
+    assert!(from_str::<SerializableRange>("{start: {line: 0, col: 1}, end: {line: 0}}").is_err());
   }
 
   #[test]

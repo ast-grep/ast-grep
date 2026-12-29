@@ -22,7 +22,7 @@ pub enum SerializableFixer {
 }
 
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct SerializableFixConfig {
   template: String,
   #[serde(default, skip_serializing_if = "Maybe::is_absent")]
@@ -260,6 +260,18 @@ mod test {
     assert_eq!(rule.regex, Maybe::Present(",".to_string()));
     assert!(rule.pattern.is_absent());
     Ok(())
+  }
+
+  #[test]
+  fn test_fix_config_rejects_unknown_keys() {
+    let valid = "{template: abc, title: t, expandEnd: {regex: ','}}";
+    assert!(from_str::<SerializableFixer>(valid).is_ok());
+    for src in [
+      "{template: abc, expandend: {regex: ','}}",
+      "[{template: abc, title: t, expandstart: {regex: ','}}]",
+    ] {
+      assert!(from_str::<SerializableFixer>(src).is_err(), "{src}");
+    }
   }
 
   #[test]
