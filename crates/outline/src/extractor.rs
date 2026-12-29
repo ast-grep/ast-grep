@@ -48,6 +48,20 @@ impl<L> SerializableOutlineRule<L> {
   }
 }
 
+/// Traversal boundary for an outline extractor relative to its source node.
+///
+/// Item rules measure depth from the file root AST node; member rules measure
+/// depth from the enclosing matched item node.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum OutlineStopBy {
+  /// Search the full traversal scope (default).
+  #[default]
+  End,
+  /// Match only direct children of the source node.
+  Immediate,
+}
+
 /// Shared serializable fields for every outline extractor.
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -58,6 +72,9 @@ pub struct SerializableOutlineCommon<L> {
   pub language: L,
   /// LSP-compatible outline category produced by this extractor.
   pub symbol_type: SymbolType,
+  /// Traversal bound relative to the extractor's source node.
+  #[serde(default)]
+  pub stop_by: OutlineStopBy,
   /// ast-grep rule-core fields used to select candidate syntax.
   #[serde(flatten)]
   pub matcher: SerializableRuleCore,
@@ -136,6 +153,8 @@ pub struct ExtractorCommon<L: Language> {
   pub rule: RuleConfig<L>,
   /// LSP-compatible outline category produced by this extractor.
   pub symbol_type: SymbolType,
+  /// Traversal bound relative to the extractor's source node.
+  pub stop_by: OutlineStopBy,
   /// Name template evaluated from metavariables or transformed metavariables.
   pub name: TemplateFix,
   /// Optional source-like signature template.
@@ -166,6 +185,7 @@ impl<L: Language> ExtractorCommon<L> {
     detail: OutlineEntryDetail,
   ) -> Result<Self, OutlineRuleError> {
     let symbol_type = common.symbol_type;
+    let stop_by = common.stop_by;
     let transform_vars = transform_vars(&common.matcher);
     let compile = |tmpl| compile_template(tmpl, &common.language, &transform_vars);
     let name = compile(&common.name)?;
@@ -177,6 +197,7 @@ impl<L: Language> ExtractorCommon<L> {
     Ok(Self {
       rule,
       symbol_type,
+      stop_by,
       name,
       signature,
       detail,
@@ -810,6 +831,7 @@ name: member
         id: "ts-function".into(),
         language: SupportLang::TypeScript,
         symbol_type: SymbolType::Function,
+        stop_by: OutlineStopBy::Immediate,
         matcher: SerializableRuleCore {
           rule: ast_grep_config::from_str(
             r#"
@@ -834,6 +856,83 @@ pattern: function $NAME() { $$$BODY }
     assert_eq!(value["role"], "item");
     assert_eq!(value["id"], "ts-function");
     assert_eq!(value["symbolType"], "function");
+    assert_eq!(value["stopBy"], "immediate");
     assert_eq!(value["isExported"], true);
+  }
+
+  #[test]
+  fn deserializes_item_and_member_stop_by_with_end_default() {
+    let rules = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-default-item
+language: TypeScript
+role: item
+symbolType: function
+rule:
+  kind: function_declaration
+name: fn
+---
+id: ts-immediate-item
+language: TypeScript
+role: item
+symbolType: function
+stopBy: immediate
+rule:
+  kind: export_statement
+name: export
+---
+id: ts-explicit-end-item
+language: TypeScript
+role: item
+symbolType: class
+stopBy: end
+rule:
+  kind: class_declaration
+name: cls
+---
+id: ts-default-member
+language: TypeScript
+role: member
+parentRuleIds: [ts-explicit-end-item]
+symbolType: method
+rule:
+  kind: method_definition
+name: m
+---
+id: ts-immediate-member
+language: TypeScript
+role: member
+parentRuleIds: [ts-explicit-end-item]
+symbolType: field
+stopBy: immediate
+rule:
+  kind: class_body
+name: body
+"#,
+    )
+    .expect("outline rules with stopBy should deserialize");
+
+    assert_eq!(rules[0].common().stop_by, OutlineStopBy::End);
+    assert_eq!(rules[1].common().stop_by, OutlineStopBy::Immediate);
+    assert_eq!(rules[2].common().stop_by, OutlineStopBy::End);
+    assert_eq!(rules[3].common().stop_by, OutlineStopBy::End);
+    assert_eq!(rules[4].common().stop_by, OutlineStopBy::Immediate);
+  }
+
+  #[test]
+  fn rejects_unknown_stop_by_value() {
+    let err = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-bad-stop-by
+language: TypeScript
+role: item
+symbolType: function
+stopBy: neighbor
+rule:
+  kind: function_declaration
+name: fn
+"#,
+    );
+    assert!(err.is_err());
   }
 }

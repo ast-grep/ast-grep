@@ -1103,6 +1103,114 @@ class PrivateClass {}
   }
 
   #[test]
+  fn typescript_and_tsx_namespace_and_ambient_module_export_and_private_filters() {
+    let source = r#"
+export namespace PublicApi {
+  export function inside() {}
+}
+namespace Local.Tools {
+  export class Nested {}
+}
+declare namespace AmbientApi {
+  export interface Client {}
+}
+export declare namespace ExportedAmbientApi {
+  export type Result = string;
+}
+declare module "plain-pkg" {
+  export interface Resource {}
+}
+export declare module "exported-pkg" {
+  export type API = string;
+}
+"#;
+    for language in [SupportLang::TypeScript, SupportLang::Tsx] {
+      let exports_only = OutlineExtractorOptions {
+        exported: OutlineFlagFilter::Yes,
+        ..Default::default()
+      };
+      let private_only = OutlineExtractorOptions {
+        exported: OutlineFlagFilter::No,
+        ..Default::default()
+      };
+      assert_eq!(
+        filtered_names(language, source, exports_only),
+        [
+          "PublicApi",
+          "AmbientApi",
+          "ExportedAmbientApi",
+          "plain-pkg",
+          "exported-pkg"
+        ]
+      );
+      assert_eq!(
+        filtered_names(language, source, private_only),
+        ["Local.Tools"]
+      );
+    }
+  }
+
+  #[test]
+  fn typescript_and_tsx_exports_and_imports_modes_enable_immediate_pruning() {
+    let body = (0..80)
+      .map(|i| format!("  const v{i} = compute({i}) + {i};"))
+      .collect::<Vec<_>>()
+      .join("\n");
+    let source = format!(
+      "import {{ dep }} from './dep';\nsetup(() => {{\n{body}\n}});\nexport function api() {{}}\n"
+    );
+    for language in [SupportLang::TypeScript, SupportLang::Tsx] {
+      let rules = parse_outline_rules::<SupportLang>(DEFAULT_OUTLINE_RULES)
+        .expect("default outline rules should deserialize")
+        .into_iter()
+        .filter(|rule| rule.common().language == language)
+        .collect::<Vec<_>>();
+      let exports = CombinedExtractors::try_from_rules(
+        rules.clone(),
+        OutlineExtractorOptions {
+          exported: OutlineFlagFilter::Yes,
+          imports: OutlineFlagFilter::No,
+          members: None,
+          ..Default::default()
+        },
+        &Default::default(),
+      )
+      .expect("exports rules should compile");
+      let imports = CombinedExtractors::try_from_rules(
+        rules.clone(),
+        OutlineExtractorOptions {
+          imports: OutlineFlagFilter::Yes,
+          members: None,
+          ..Default::default()
+        },
+        &Default::default(),
+      )
+      .expect("imports rules should compile");
+      let all = CombinedExtractors::try_from_rules(
+        rules,
+        OutlineExtractorOptions {
+          members: None,
+          ..Default::default()
+        },
+        &Default::default(),
+      )
+      .expect("all rules should compile");
+
+      assert!(exports.is_items_immediate_only());
+      assert!(imports.is_items_immediate_only());
+      assert!(!all.is_items_immediate_only());
+
+      let grep = language.ast_grep(&source);
+      let exports_visited = exports.visited_node_count(grep.root());
+      let imports_visited = imports.visited_node_count(grep.root());
+      let all_visited = all.visited_node_count(grep.root());
+      assert_eq!(exports_visited, 4);
+      assert_eq!(imports_visited, 4);
+      assert!(exports_visited * 20 < all_visited);
+    }
+  }
+
+  #[test]
   fn c_declaration_wrapper_filters_keep_embedded_types() {
     let source = r#"
 struct Foo { int x; } foo;

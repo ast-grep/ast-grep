@@ -338,6 +338,14 @@ impl<'tree, L: LanguageExt> Prune<'tree, L> {
     self.current_depth <= subtree.root_depth && self.cursor.node().id() != subtree.root_id
   }
 
+  /// Returns whether the cursor is currently positioned on a direct child of `subtree`.
+  ///
+  /// Like [`Self::has_left_subtree`], this is only meaningful before traversal
+  /// leaves `subtree` and descends into a subsequent subtree.
+  pub fn is_direct_child_of(&self, subtree: PruneSubtree<'tree>) -> bool {
+    self.start_id.is_some() && self.current_depth.checked_sub(1) == Some(subtree.root_depth)
+  }
+
   pub fn descend(&mut self) {
     if self.cursor.goto_first_child() {
       self.current_depth += 1;
@@ -593,6 +601,35 @@ function b() { bar(); }
       .expect("traversal should move to the next sibling");
     assert_eq!(node.kind().as_ref(), "function_declaration");
     assert!(traversal.has_left_subtree(subtree));
+  }
+
+  #[test]
+  fn test_prune_is_direct_child_of() {
+    let grep = Tsx.ast_grep("function a() { foo(); }\nfunction b() {}");
+    let node = grep.root();
+    let mut traversal = Prune::new(&node);
+    let root_subtree = traversal.current_subtree();
+    assert!(!traversal.is_direct_child_of(root_subtree));
+
+    traversal.descend();
+    assert!(traversal.is_direct_child_of(root_subtree));
+    let fn_subtree = traversal.current_subtree();
+    assert!(!traversal.is_direct_child_of(fn_subtree));
+
+    traversal.descend();
+    assert!(!traversal.is_direct_child_of(root_subtree));
+    assert!(traversal.is_direct_child_of(fn_subtree));
+
+    traversal.skip_subtree();
+    while traversal.current_node().is_some() && !traversal.has_left_subtree(fn_subtree) {
+      traversal.skip_subtree();
+    }
+    assert!(traversal.is_direct_child_of(root_subtree));
+    assert!(!traversal.is_direct_child_of(fn_subtree));
+
+    traversal.skip_subtree();
+    assert!(traversal.current_node().is_none());
+    assert!(!traversal.is_direct_child_of(root_subtree));
   }
 
   #[test]
