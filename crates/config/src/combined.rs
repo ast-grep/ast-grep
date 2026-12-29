@@ -128,6 +128,10 @@ impl Suppressions {
       lines: HashMap::new(),
     };
     let mut suppression_nodes = HashMap::new();
+    // most files have no suppression, a text search is much cheaper than a traversal
+    if !root.root().text().contains(IGNORE_TEXT) {
+      return (suppressions, suppression_nodes);
+    }
     for node in root.root().dfs() {
       let is_all_suppressed = suppressions.collect(&node, &mut suppression_nodes);
       if is_all_suppressed {
@@ -287,7 +291,7 @@ impl<'r, L: Language> CombinedScan<'r, L> {
     self.unused_suppression_rule = Some(rule);
   }
 
-  pub fn scan<'a, D>(&self, root: &'a AstGrep<D>, separate_fix: bool) -> ScanResult<'a, '_, D, L>
+  pub fn scan<'a, D>(&self, root: &'a AstGrep<D>, separate_fix: bool) -> ScanResult<'a, 'r, D, L>
   where
     D: Doc<Lang = L>,
   {

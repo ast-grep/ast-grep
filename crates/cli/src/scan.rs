@@ -275,10 +275,12 @@ impl PathWorker for ScanWithConfig {
     processor: &P::Processor,
   ) -> Result<Vec<P::Processed>> {
     let items = filter_file_rule(path, &self.configs, &self.trace)?;
+    let interactive = self.arg.output.needs_interactive();
     let mut error_count = 0usize;
     let mut diagnostic_count = 0usize;
+    let mut file_diffs = vec![];
     let mut ret = vec![];
-    for grep in items {
+    for grep in &items {
       let file_content = grep.source();
       // use path relative to project director
       let abs_path = path.canonicalize()?;
@@ -289,9 +291,8 @@ impl PathWorker for ScanWithConfig {
       let mut combined = CombinedScan::new(rules);
       combined.set_unused_suppression_rule(&self.unused_suppression_rule);
       combined.set_no_suppress_all_rule(&self.no_suppress_all_rule);
-      let interactive = self.arg.output.needs_interactive();
       // exclude_fix rule because we already have diff inspection before
-      let scanned = combined.scan(&grep, /* separate_fix*/ interactive);
+      let scanned = combined.scan(grep, /* separate_fix*/ interactive);
       if interactive {
         let mut diffs = scanned.diffs;
         // Structured output reports fixes as diagnostics. Silent edits do not use result slots.
@@ -304,7 +305,7 @@ impl PathWorker for ScanWithConfig {
           }
           diagnostic_count += diffs.len();
         }
-        ret.push(match_rule_diff_on_file(path, diffs, processor)?);
+        file_diffs.extend(diffs);
       }
       for (rule, matches) in scanned.matches {
         if self.should_stop() {
@@ -327,6 +328,12 @@ impl PathWorker for ScanWithConfig {
         }
         ret.push(processed);
       }
+    }
+    if interactive {
+      // injected languages edit the same file, so their diffs must be applied together
+      file_diffs.sort_by_key(|(_, nm)| nm.range().start);
+      let processed = match_rule_diff_on_file(path, file_diffs, processor)?;
+      ret.insert(0, processed);
     }
     self.error_count.fetch_add(error_count, Ordering::AcqRel);
     self.diagnostic_trace.add_diagnostics(diagnostic_count);

@@ -33,6 +33,23 @@ fn test_simple_specific_lang() -> Result<()> {
 }
 
 #[test]
+fn test_strictness_finds_code_without_pattern_text() -> Result<()> {
+  let dir = create_test_files([("a.ts", "let a = 1"), ("b.ts", "let b = 2")])?;
+  let run = |strictness| {
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(["-p", "const $A = 1", "--strictness", strictness])
+      .assert()
+      .success()
+      .stdout(contains("let a = 1"))
+  };
+  run("ast");
+  run("relaxed");
+  run("signature").stdout(contains("let b = 2"));
+  Ok(())
+}
+
+#[test]
 fn test_kind_selector() -> Result<()> {
   let dir = create_test_files([("a.js", "test(123)\nconst test = 456")])?;
   Command::new(cargo_bin!())
@@ -329,6 +346,30 @@ fn test_rewrite_js_in_html() -> Result<()> {
     .success()
     .stdout(contains("alert(1)"))
     .stdout(contains("alert(456)"));
+  Ok(())
+}
+
+#[test]
+fn test_update_all_rewrites_every_script_in_html() -> Result<()> {
+  let html = r#"<script>var a = 1</script>
+<script>var b = 2</script>
+<script lang="ts">var c = 3</script>
+"#;
+  let js_only = html.replacen("var", "let", 2);
+  let all = html.replace("var", "let");
+  let rewrite = ["-p", "var $A = $B", "-r", "let $A = $B", "-U"];
+  for (lang, count, expected) in [(&["-l", "js"][..], 2, js_only), (&[], 3, all)] {
+    let dir = create_test_files([("a.html", html)])?;
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(rewrite)
+      .args(lang)
+      .assert()
+      .success()
+      .stderr(contains(format!("Applied {count} changes")));
+    let updated = std::fs::read_to_string(dir.path().join("a.html"))?;
+    assert_eq!(updated, expected);
+  }
   Ok(())
 }
 

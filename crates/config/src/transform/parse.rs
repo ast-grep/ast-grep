@@ -55,7 +55,8 @@ fn decompose_str(input: &str) -> Result<DecomposedTransString<'_>, ParseTransErr
   let input = input.trim();
   let (func, rest) = input.split_once('(').ok_or_else(error)?;
   let func = func.trim();
-  let rest = rest.trim_end_matches(')');
+  // only strip the closing paren of the call, an argument may end with `)` too
+  let rest = rest.strip_suffix(')').unwrap_or(rest);
   let (source, rest) = rest.split_once(',').ok_or_else(error)?;
   let source = source.trim();
   let args = decompose_args(rest.trim()).ok_or_else(error)?;
@@ -67,21 +68,41 @@ fn decompose_args(mut rest: &str) -> Option<Vec<(&str, &str)>> {
   while !rest.is_empty() {
     let (key, next) = rest.split_once('=')?;
     let next = next.trim_start();
-    let end_index = if next.starts_with(['\'', '"', '[']) {
-      let end_char = match next.as_bytes()[0] {
-        b'[' => ']',
-        b => b as char,
-      };
-      next[1..].find(end_char)? + 1
+    let val_len = if next.starts_with(['\'', '"', '[']) {
+      match next.as_bytes()[0] {
+        b'[' => next[1..].find(']')? + 2,
+        quote => closing_quote(next, quote)? + 1,
+      }
     } else {
-      next.find(',').unwrap_or(next.len()) - 1
+      // an unquoted value runs to the next comma; an empty one
+      // (`by=)` or `by=, ...`) is a syntax error, not a panic
+      let len = next.find(',').unwrap_or(next.len());
+      if len == 0 {
+        return None;
+      }
+      len
     };
-    let (val, next) = next.split_at(end_index + 1);
+    let (val, next) = next.split_at(val_len);
     // value should not be trimmed
     args.push((key.trim(), val));
     rest = next.trim_start().trim_start_matches(',').trim();
   }
   Some(args)
+}
+
+/// Index of the quote that closes `s`, skipping YAML escapes (`\x` in "...", `''` in '...').
+fn closing_quote(s: &str, quote: u8) -> Option<usize> {
+  let bytes = s.as_bytes();
+  let mut i = 1;
+  while i < bytes.len() {
+    match bytes[i] {
+      b'\\' if quote == b'"' => i += 2,
+      b'\'' if quote == b'\'' && bytes.get(i + 1) == Some(&b'\'') => i += 2,
+      b if b == quote => return Some(i),
+      _ => i += 1,
+    }
+  }
+  None
 }
 
 fn to_convert(decomposed: DecomposedTransString) -> Result<Convert<String>, ParseTransError> {
@@ -109,10 +130,12 @@ fn to_replace(decomposed: DecomposedTransString) -> Result<Replace<String>, Pars
   debug_assert_eq!(decomposed.func, "replace");
   let mut replace = None;
   let mut by = None;
+  let mut first_only = false;
   for (key, value) in decomposed.args {
     match key {
       "replace" => replace = Some(value),
       "by" => by = Some(value),
+      "firstOnly" => first_only = yaml_from_str(value)?,
       _ => return Err(ParseTransError::InvalidArg(key.to_string())),
     }
   }
@@ -123,6 +146,7 @@ fn to_replace(decomposed: DecomposedTransString) -> Result<Replace<String>, Pars
     source: decomposed.source.to_string(),
     replace: Regex::new(&replace)?,
     by: yaml_from_str(by)?,
+    first_only,
   })
 }
 fn to_substring(decomposed: DecomposedTransString) -> Result<Substring<String>, ParseTransError> {
@@ -215,6 +239,12 @@ mod test {
   }
 
   #[test]
+  fn test_string_form_rejects_unknown_args() {
+    let trans = Trans::from_str("substring($A, endchar=-1)");
+    assert!(matches!(trans, Err(ParseTransError::InvalidArg(_))));
+  }
+
+  #[test]
   fn test_parse_convert() {
     let convert = Trans::from_str(CONVERT_CASE).expect("should parse convert");
     let Trans::Convert(convert) = convert else {
@@ -234,6 +264,16 @@ mod test {
     assert_eq!(replace.source, "$A");
     assert_eq!(replace.replace.as_str(), "^.+");
     assert_eq!(replace.by, ", ");
+    assert!(!replace.first_only);
+  }
+
+  #[test]
+  fn test_parse_replace_first_only() {
+    let trans = Trans::from_str("replace($A, replace=x, by=y, firstOnly=true)").unwrap();
+    let Trans::Replace(replace) = trans else {
+      panic!("Expected Replace transformation");
+    };
+    assert!(replace.first_only);
   }
 
   #[test]
@@ -245,6 +285,70 @@ mod test {
     assert_eq!(substring.source, "$A");
     assert_eq!(substring.start_char, Some(1));
     assert_eq!(substring.end_char, Some(2));
+  }
+
+  #[test]
+  fn test_trailing_paren_in_last_arg() {
+    let replace = |s: &str| match Trans::from_str(s).expect("should parse") {
+      Trans::Replace(r) => (r.replace.as_str().to_string(), r.by),
+      _ => panic!("Expected Replace transformation"),
+    };
+    let (_, by) = replace("replace($A, replace=.+, by=foo())");
+    assert_eq!(by, "foo()");
+    let (_, by) = replace("replace($A, replace=^(.*)$, by=wrap($1))");
+    assert_eq!(by, "wrap($1)");
+    let (regex, _) = replace("replace($A, by=x, replace=(\\w+))");
+    assert_eq!(regex, "(\\w+)");
+    // only one closing paren belongs to the call
+    assert!(Trans::from_str("substring($A, startChar=1))").is_err());
+  }
+
+  fn replace_by(s: &str) -> String {
+    match Trans::from_str(s).expect("should parse") {
+      Trans::Replace(r) => r.by,
+      _ => panic!("Expected Replace transformation"),
+    }
+  }
+
+  #[test]
+  fn test_escaped_double_quote_in_arg() {
+    let by = replace_by(r#"replace($A, replace=x, by="say \"hi\"")"#);
+    assert_eq!(by, r#"say "hi""#);
+    assert_eq!(replace_by(r#"replace($A, by="a\\", replace=x)"#), r"a\");
+  }
+
+  #[test]
+  fn test_escaped_single_quote_in_arg() {
+    assert_eq!(replace_by("replace($A, by='it''s', replace=x)"), "it's");
+    assert_eq!(replace_by(r"replace($A, by='a\', replace=x)"), r"a\");
+  }
+
+  #[test]
+  fn test_other_quote_in_quoted_arg() {
+    assert_eq!(replace_by(r#"replace($A, replace=x, by="it's")"#), "it's");
+    let by = replace_by(r#"replace($A, replace=x, by='say "hi"')"#);
+    assert_eq!(by, r#"say "hi""#);
+  }
+
+  #[test]
+  fn test_empty_arg_value_is_syntax_error() {
+    // An unquoted empty value used to underflow in `decompose_args`
+    // and panic instead of reporting a syntax error.
+    for case in [
+      "replace($A, replace=x, by=)",
+      "replace($A, replace=, by=y)",
+      "replace($A, replace=x, by= )",
+      "substring($A, startChar=)",
+      "convert($A, toCase=camelCase, separatedBy=)",
+      "rewrite($A, rewriters=[rule1], joinBy=)",
+    ] {
+      assert!(
+        matches!(Trans::from_str(case), Err(ParseTransError::Syntax(_))),
+        "{case}"
+      );
+    }
+    // A quoted empty value is still a valid empty string.
+    assert_eq!(replace_by("replace($A, replace=x, by='')"), "");
   }
 
   #[test]

@@ -37,6 +37,7 @@ pub enum ErrorContext {
   ParseTest(PathBuf),
   InvalidGlobalUtils,
   InvalidSnapshotDir(PathBuf),
+  InvalidSnapshotId(String, PathBuf),
   GlobPattern,
   BuildGlobs,
   UnrecognizableLanguage(String),
@@ -94,6 +95,7 @@ impl ErrorContext {
       | ParseSelector
       | InvalidGlobalUtils
       | InvalidSnapshotDir(_)
+      | InvalidSnapshotId(..)
       | LangInjection
       | DuplicateRuleId(_)
       | InvalidRuleId(_) => 8,
@@ -203,6 +205,11 @@ impl ErrorMessage {
         format!("Invalid snapshotDir `{}`", dir.display()),
         "snapshotDir must be a subdirectory of testDir. Please use a relative path without `..`.",
         CONFIG_REFERENCE,
+      ),
+      InvalidSnapshotId(id, file) => Self::new(
+        format!("Invalid snapshot ID `{id}` in {}", file.display()),
+        "Snapshot IDs must be single file names. Use `react-no-foo` instead of `react/no-foo`, for example.",
+        TEST_GUIDE,
       ),
       UnrecognizableLanguage(lang) => Self::new(
         format!("Language `{lang}` is not supported"),

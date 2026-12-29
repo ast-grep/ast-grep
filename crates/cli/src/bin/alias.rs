@@ -1,10 +1,25 @@
+use std::io::IsTerminal;
+
+const WARNING: &str = "\
+=========================================================
+  ####  ##### ####  ####  #####  ####  ###  ##### #####
+  #   # #     #   # #   # #     #     #   #   #   #
+  #   # ####  ####  ####  ####  #     #####   #   ####
+  #   # #     #     #  #  #     #     #   #   #   #
+  ####  ##### #     #   # #####  #### #   #   #   #####
+=========================================================
+`sg` is deprecated, use `ast-grep`
+=========================================================";
+
 fn print_deprecation_warning() {
-  eprintln!(
-    "\
-========================================================================
-WARNING: `sg` is deprecated. Use `ast-grep` instead.
-========================================================================"
-  );
+  if std::io::stderr().is_terminal()
+    && std::env::var_os("NO_COLOR").is_none()
+    && std::env::var_os("TERM").is_none_or(|term| term != "dumb")
+  {
+    eprintln!("{}", ansi_term::Colour::Red.bold().paint(WARNING));
+  } else {
+    eprintln!("{WARNING}");
+  }
 }
 
 // Microsoft Defender has quarantined the small Windows forwarding executable as

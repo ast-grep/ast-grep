@@ -895,9 +895,9 @@ unicorn-magic@^0.4.0:
   integrity sha512-wH590V9VNgYH9g3lH9wWjTrUoKsjLF6sGLjhR4sH1LWpLmCOH0Zf7PukhDA8BiS7KHe4oPNkcTHqYkj7SOGUOw==
 
 web-tree-sitter@^0.27.0:
-  version "0.27.2"
-  resolved "https://registry.yarnpkg.com/web-tree-sitter/-/web-tree-sitter-0.27.2.tgz#2c47540b8929ac0d3f930bc22930989bef06b028"
-  integrity sha512-ZRo86GKI4aOSBAqOrPmCtriExI3xIzu1sNw/V6v3b4QGxrEmO19FGwbMNdyhw3MJLAZIw0xAV0oSpqX361eAyQ==
+  version "0.27.3"
+  resolved "https://registry.yarnpkg.com/web-tree-sitter/-/web-tree-sitter-0.27.3.tgz#07f8fb5171559a233376dc6decbcf7b0716c3c9a"
+  integrity sha512-SBd9kag4k16bwomKQ/vMEEAZGsgJkIGaDErvOrCPgRM9W1pPe5C3YOnmQnvEWovAEGEVccm+qgdt3rWkD8Q0pA==
 
 webidl-conversions@^3.0.0:
   version "3.0.1"

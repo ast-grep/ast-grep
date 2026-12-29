@@ -134,6 +134,31 @@ isExported:
     kind: visibility_modifier
     regex: '^pub'
 ---
+id: rust-type
+language: Rust
+role: item
+symbolType: typeParameter
+rule:
+  kind: type_item
+  pattern: $DECL
+  has:
+    field: name
+    pattern: $NAME
+  inside:
+    kind: source_file
+transform:
+  SIG:
+    replace:
+      source: $DECL
+      replace: ';\s*$|\n[\s\S]*$'
+      by: ''
+name: '$NAME'
+signature: '$SIG'
+isExported:
+  has:
+    kind: visibility_modifier
+    regex: '^pub'
+---
 id: rust-trait
 language: Rust
 role: item
@@ -189,45 +214,81 @@ name: '$NAME'
 signature: '$SIG'
 isExported: false
 ---
-id: rust-const-public
-language: Rust
-role: item
-symbolType: constant
-rule:
-  pattern: 'pub const $NAME: $TYPE = $VALUE;'
-name: '$NAME'
-signature: 'pub const $NAME: $TYPE'
-isExported: true
----
 id: rust-const
 language: Rust
 role: item
 symbolType: constant
 rule:
-  pattern: 'const $NAME: $TYPE = $VALUE;'
+  kind: const_item
+  pattern: $DECL
+  has:
+    field: name
+    pattern: $NAME
+transform:
+  BODYLESS:
+    rewrite:
+      source: $DECL
+      rewriters: [remove-initializer]
+  SIG:
+    replace:
+      source: $BODYLESS
+      replace: '\s+$|\n[\s\S]*$'
+      by: ''
+rewriters:
+  - id: remove-initializer
+    rule:
+      regex: '^=$'
+      inside:
+        kind: const_item
+    fix:
+      template: ''
+      expandEnd:
+        regex: '^;$'
+        stopBy: end
 name: '$NAME'
-signature: 'const $NAME: $TYPE'
-isExported: false
----
-id: rust-static-public
-language: Rust
-role: item
-symbolType: variable
-rule:
-  pattern: 'pub static $NAME: $TYPE = $VALUE;'
-name: '$NAME'
-signature: 'pub static $NAME: $TYPE'
-isExported: true
+signature: '$SIG'
+isExported:
+  has:
+    kind: visibility_modifier
+    regex: '^pub'
 ---
 id: rust-static
 language: Rust
 role: item
 symbolType: variable
 rule:
-  pattern: 'static $NAME: $TYPE = $VALUE;'
+  kind: static_item
+  pattern: $DECL
+  has:
+    field: name
+    pattern: $NAME
+transform:
+  BODYLESS:
+    rewrite:
+      source: $DECL
+      rewriters: [remove-initializer]
+  SIG:
+    replace:
+      source: $BODYLESS
+      replace: '\s+$|\n[\s\S]*$'
+      by: ''
+rewriters:
+  - id: remove-initializer
+    rule:
+      regex: '^=$'
+      inside:
+        kind: static_item
+    fix:
+      template: ''
+      expandEnd:
+        regex: '^;$'
+        stopBy: end
 name: '$NAME'
-signature: 'static $NAME: $TYPE'
-isExported: false
+signature: '$SIG'
+isExported:
+  has:
+    kind: visibility_modifier
+    regex: '^pub'
 ---
 id: rust-field
 language: Rust
@@ -363,6 +424,37 @@ transform:
     replace:
       source: $BODYLESS
       replace: '\n[\s\S]*$'
+      by: ''
+name: '$NAME'
+signature: '$SIG'
+isPublic:
+  has:
+    kind: visibility_modifier
+    regex: '^pub'
+---
+id: rust-mod-member-type
+language: Rust
+role: member
+parentRuleIds: [rust-mod]
+symbolType: typeParameter
+rule:
+  kind: type_item
+  pattern: $DECL
+  has:
+    field: name
+    pattern: $NAME
+  not:
+    inside:
+      any:
+        - kind: impl_item
+        - kind: trait_item
+        - kind: block
+      stopBy: end
+transform:
+  SIG:
+    replace:
+      source: $DECL
+      replace: ';\s*$|\n[\s\S]*$'
       by: ''
 name: '$NAME'
 signature: '$SIG'

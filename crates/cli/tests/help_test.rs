@@ -3,6 +3,7 @@ mod common;
 use anyhow::Result;
 use assert_cmd::{Command, cargo_bin};
 use common::create_test_files;
+use predicates::prelude::PredicateBooleanExt;
 use predicates::str::contains;
 
 #[test]
@@ -17,9 +18,12 @@ fn test_sg_prints_deprecation_warning() -> Result<()> {
     .arg("--version")
     .assert()
     .success()
+    .stdout(contains(env!("CARGO_PKG_VERSION")))
     .stderr(contains(
-      "WARNING: `sg` is deprecated. Use `ast-grep` instead.",
-    ));
+      "####  ##### ####  ####  #####  ####  ###  ##### #####",
+    ))
+    .stderr(contains("\x1b[").not())
+    .stderr(contains("`sg` is deprecated, use `ast-grep`"));
   Ok(())
 }
 

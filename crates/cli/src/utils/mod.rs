@@ -171,36 +171,64 @@ pub fn filter_file_pattern<'a>(
   path: &Path,
   lang: SgLang,
   root_matcher: Option<&'a Rule>,
-  sub_matchers: &'a [(SgLang, Rule)],
+  sub_matchers: impl IntoIterator<Item = (SgLang, &'a Rule)>,
 ) -> Result<SmallVec<[MatchUnit<&'a Rule>; 1]>> {
-  let file_content = read_file(path)?;
-  let grep = lang.ast_grep(&file_content);
-  let do_match = |ast_grep: AstGrep, matcher: &'a Rule| {
-    let fixed = match matcher {
-      Rule::Pattern(pat) => pat.fixed_string(),
-      _ => std::borrow::Cow::Borrowed(""),
-    };
-    if !fixed.is_empty() && !file_content.contains(&*fixed) {
-      return None;
-    }
-    Some(MatchUnit {
-      grep: ast_grep,
-      path: path.to_path_buf(),
-      matcher,
+  let source = read_file(path)?;
+  Ok(filter_source_pattern(
+    path,
+    &source,
+    root_matcher,
+    sub_matchers,
+    |src| lang.ast_grep(src),
+  ))
+}
+
+fn filter_source_pattern<'a>(
+  path: &Path,
+  source: &str,
+  root_matcher: Option<&'a Rule>,
+  sub_matchers: impl IntoIterator<Item = (SgLang, &'a Rule)>,
+  parse: impl FnOnce(&str) -> AstGrep,
+) -> SmallVec<[MatchUnit<&'a Rule>; 1]> {
+  // Check the host source once per rule, before parsing any language.
+  let may_match = |matcher: &Rule| match matcher {
+    Rule::Pattern(pat) => source.contains(&*pat.fixed_string()),
+    _ => true,
+  };
+  let root = root_matcher.filter(|rule| may_match(rule));
+  let subs: SmallVec<[_; 2]> = sub_matchers
+    .into_iter()
+    .filter(|(_, rule)| may_match(rule))
+    .collect();
+  if root.is_none() && subs.is_empty() {
+    return smallvec![];
+  }
+
+  let grep = parse(source);
+  let unit = |grep, matcher| MatchUnit {
+    grep,
+    path: path.to_path_buf(),
+    matcher,
+  };
+  let matcher_for = |lang| subs.iter().find(|(l, _)| *l == lang).map(|(_, rule)| *rule);
+  let injections = if subs.is_empty() {
+    vec![]
+  } else {
+    grep.get_injections(|name| {
+      let lang = SgLang::from_str(name).ok()?;
+      matcher_for(lang).map(|_| lang)
     })
   };
   let mut ret = smallvec![];
-  if let Some(matcher) = root_matcher {
-    ret.extend(do_match(grep.clone(), matcher));
+  if let Some(matcher) = root {
+    ret.push(unit(grep, matcher));
   }
-  let injections = grep.get_injections(|s| SgLang::from_str(s).ok());
-  let sub_units = injections.into_iter().filter_map(|inner| {
-    let (_, matcher) = sub_matchers.iter().find(|i| *inner.lang() == i.0)?;
-    let injected = inner;
-    do_match(injected, matcher)
-  });
-  ret.extend(sub_units);
-  Ok(ret)
+  for inner in injections {
+    if let Some(matcher) = matcher_for(*inner.lang()) {
+      ret.push(unit(inner, matcher));
+    }
+  }
+  ret
 }
 
 const MAX_FILE_SIZE: usize = 3_000_000;
@@ -224,7 +252,41 @@ pub struct MatchUnit<M: Matcher> {
 #[cfg(test)]
 mod test {
   use super::*;
+  use ast_grep_core::Pattern;
   use ast_grep_language::SupportLang;
+
+  #[test]
+  fn test_skip_parse_when_no_pattern_can_match() {
+    let js = SgLang::Builtin(SupportLang::JavaScript);
+    let html = SgLang::Builtin(SupportLang::Html);
+    let root = Rule::Pattern(Pattern::new("<div></div>", html));
+    let script = Rule::Pattern(Pattern::new("target()", js));
+    let units = filter_source_pattern(
+      Path::new("test.html"),
+      "<script>other()</script>",
+      Some(&root),
+      [(js, &script)],
+      |_| panic!("missing fixed text should skip parsing"),
+    );
+    assert!(units.is_empty());
+  }
+
+  #[test]
+  fn test_injected_pattern_can_match_without_root() {
+    let html = SgLang::Builtin(SupportLang::Html);
+    let js = SgLang::Builtin(SupportLang::JavaScript);
+    let root = Rule::Pattern(Pattern::new("<div></div>", html));
+    let script = Rule::Pattern(Pattern::new("target()", js));
+    let units = filter_source_pattern(
+      Path::new("test.html"),
+      "<script>target()</script>",
+      Some(&root),
+      [(js, &script)],
+      |src| html.ast_grep(src),
+    );
+    assert_eq!(units.len(), 1);
+    assert_eq!(*units[0].grep.lang(), js);
+  }
 
   #[test]
   fn test_html_embedding() {

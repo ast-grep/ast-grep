@@ -304,7 +304,12 @@ fn test_sg_test_follow_symlinked_test_dir() -> Result<()> {
 
 #[test]
 fn test_sg_test_reuses_generated_snapshots() -> Result<()> {
-  for snapshot_dir in ["__snapshots__", "snapshots", "./snapshots"] {
+  for snapshot_dir in [
+    "__snapshots__",
+    "snapshots",
+    "./snapshots",
+    "snapshots/rules",
+  ] {
     let config = format!("{CONFIG}  snapshotDir: {snapshot_dir}\n");
     let dir = create_test_files([
       ("sgconfig.yml", config.as_str()),
@@ -363,6 +368,65 @@ fn test_sg_test_rejects_invalid_snapshot_directories() -> Result<()> {
     assert_eq!(std::fs::read_dir(dir.path().join("rule-tests"))?.count(), 1);
     assert!(!dir.path().join("snapshots").exists());
     assert!(!absolute_root.path().join("snapshots").exists());
+  }
+  Ok(())
+}
+
+#[test]
+fn test_sg_test_preserves_orphaned_snapshots() -> Result<()> {
+  let dir = setup()?;
+  let snapshots = dir.path().join("rule-tests/__snapshots__");
+  std::fs::create_dir(&snapshots)?;
+  let orphan = snapshots.join("old-snapshot.yml");
+  let original = "id: nested/foo\nsnapshots: {}\n";
+  std::fs::write(&orphan, original)?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["test", "--update-all"])
+    .assert()
+    .success();
+  assert_eq!(std::fs::read_to_string(orphan)?, original);
+  assert!(snapshots.join("test-rule-snapshot.yml").is_file());
+  Ok(())
+}
+
+#[test]
+fn test_sg_test_rejects_paths_in_snapshot_ids() -> Result<()> {
+  let root = TempDir::new()?;
+  let absolute = root.path().join("test-rule");
+  for id in [
+    "../test-rule",
+    "nested/../test-rule",
+    "nested/test-rule",
+    "./test-rule",
+    absolute.to_str().unwrap(),
+  ] {
+    let rule = RULE.replace("test-rule", id);
+    let test = TEST.replace("test-rule", id);
+    // Include a valid case to check that updates fail before any writes.
+    let dir = setup()?;
+    std::fs::write(dir.path().join("rules/other.yml"), rule)?;
+    std::fs::write(dir.path().join("rule-tests/other-test.yml"), test)?;
+    for flag in [None, Some("--update-all"), Some("-i")] {
+      Command::new(cargo_bin!())
+        .current_dir(dir.path())
+        .arg("test")
+        .args(flag)
+        .assert()
+        .code(8)
+        .stdout(predicates::str::is_empty())
+        .stderr(contains(format!("Invalid snapshot ID `{id}`")))
+        .stderr(contains("Snapshot IDs must be single file names"))
+        .stderr(contains("other-test.yml"));
+    }
+    assert!(!dir.path().join("rule-tests/__snapshots__").exists());
+    assert!(
+      !dir
+        .path()
+        .join("rule-tests/test-rule-snapshot.yml")
+        .exists()
+    );
+    assert!(!root.path().join("test-rule-snapshot.yml").exists());
   }
   Ok(())
 }

@@ -232,11 +232,7 @@ impl NthChild {
     }
   }
 
-  fn find_index<'t, D: Doc>(
-    &self,
-    node: &Node<'t, D>,
-    env: &mut Cow<MetaVarEnv<'t, D>>,
-  ) -> Option<usize> {
+  fn find_index<'t, D: Doc>(&self, node: &Node<'t, D>, env: &MetaVarEnv<'t, D>) -> Option<usize> {
     let parent = node.parent()?;
     //  only consider named children
     let mut children: Vec<_> = if let Some(rule) = &self.of_rule {
@@ -249,9 +245,12 @@ impl NthChild {
       parent
         .children()
         .filter(|n| n.is_named())
-        .filter_map(|child| {
-          let mut probe = Cow::Borrowed(env.as_ref());
-          rule.match_node_with_env(child, &mut probe)
+        // A relational ofRule can return a different node. Count the candidate itself.
+        .filter(|child| {
+          let mut probe = Cow::Borrowed(env);
+          rule
+            .match_node_with_env(child.clone(), &mut probe)
+            .is_some()
         })
         .collect()
     } else {
@@ -261,16 +260,9 @@ impl NthChild {
     if self.reverse {
       children.reverse()
     }
-    let index = children
+    children
       .iter()
-      .position(|child| child.node_id() == node.node_id())?;
-    // Commit the *target* node's own ofRule bindings to the real env. ofRule
-    // metavars are part of `defined_vars` and may be referenced in fix /
-    // constraints; only the matched node's bindings are meaningful.
-    if let Some(rule) = &self.of_rule {
-      rule.match_node_with_env(node.clone(), env);
-    }
-    Some(index)
+      .position(|child| child.node_id() == node.node_id())
   }
   pub fn defined_vars(&self) -> HashSet<&str> {
     if let Some(rule) = &self.of_rule {
@@ -278,6 +270,10 @@ impl NthChild {
     } else {
       HashSet::new()
     }
+  }
+
+  pub(crate) fn check_cyclic(&self, id: &str) -> bool {
+    self.of_rule.as_ref().is_some_and(|r| r.check_cyclic(id))
   }
 
   pub fn verify_util(&self) -> Result<(), RuleSerializeError> {
@@ -295,8 +291,18 @@ impl Matcher for NthChild {
     node: Node<'tree, D>,
     env: &mut Cow<MetaVarEnv<'tree, D>>,
   ) -> Option<Node<'tree, D>> {
-    let index = self.find_index(&node, env)?;
-    self.position.is_matched(index).then_some(node)
+    let index = self.find_index(&node, env.as_ref())?;
+    if !self.position.is_matched(index) {
+      return None;
+    }
+    // Commit the *target* node's own ofRule bindings to the real env only after
+    // the position check passes. ofRule metavars are part of `defined_vars` and
+    // may be referenced in fix / constraints; committing earlier would leak a
+    // failed candidate's bindings into subsequent probes in relational rules.
+    if let Some(rule) = &self.of_rule {
+      rule.match_node_with_env(node.clone(), env)?;
+    }
+    Some(node)
   }
   fn potential_kinds(&self) -> Option<BitSet> {
     let rule = self.of_rule.as_ref()?;
@@ -346,10 +352,10 @@ mod test {
       of_rule: rule.map(Box::new),
       reverse,
     };
-    let mut env = Cow::Owned(MetaVarEnv::new());
+    let env = MetaVarEnv::new();
     let grep = TS::Tsx.ast_grep("[1,2,3,4]");
     let node = grep.root().find("2").unwrap();
-    rule.find_index(&*node, &mut env)
+    rule.find_index(&*node, &env)
   }
 
   #[test]
@@ -383,6 +389,67 @@ mod test {
     // index of node `2` (the 2nd element) must be 1, not lost to a binding leak.
     let i = find_index(Some(Rule::Pattern(Pattern::new("$S", TS::Tsx))), false);
     assert_eq!(i, Some(1));
+  }
+
+  // When a node matches `ofRule` but fails the `position` check, `nthChild`
+  // must not leak `ofRule` bindings into `env`. Otherwise relational rules
+  // (`has`, `inside`, `precedes`, `follows`) that probe candidates with a
+  // shared `env` poison later candidates with the failed candidate's binding.
+  #[test]
+  fn test_nth_child_position_mismatch_does_not_leak_env() {
+    let rule = deser("nthChild: { position: 2, ofRule: { pattern: '$A' } }");
+    let grep = TS::Tsx.ast_grep("[1, 2]");
+    let first = grep.root().find("1").expect("should find first element");
+    let mut env = Cow::Owned(MetaVarEnv::new());
+    assert!(
+      rule
+        .match_node_with_env(first.get_node().clone(), &mut env)
+        .is_none()
+    );
+    assert!(
+      env.get_match("A").is_none(),
+      "failed nthChild must not leak $A into env"
+    );
+  }
+
+  #[test]
+  fn test_has_nth_child_of_rule_with_metavar() {
+    let rule = deser(
+      r"
+kind: array
+has:
+  nthChild:
+    position: 2
+    ofRule:
+      pattern: '$A'
+",
+    );
+    let grep = TS::Tsx.ast_grep("[1, 2]");
+    let matched = grep
+      .root()
+      .find(rule)
+      .expect("array should match its 2nd child via has + nthChild.ofRule");
+    assert_eq!(
+      matched.get_env().get_match("A").map(|n| n.text()),
+      Some(Cow::Borrowed("2"))
+    );
+  }
+
+  #[test]
+  fn test_of_rule_has_counts_the_parent() {
+    let rule = deser("nthChild: { position: 2, ofRule: { has: { kind: number } } }");
+    let grep = TS::Tsx.ast_grep("[[1], [2]]");
+    let matched = grep.root().find(rule).expect("second array should match");
+    assert_eq!(matched.text(), "[2]");
+  }
+
+  #[test]
+  fn test_of_rule_precedes_counts_the_candidate() {
+    let rule =
+      deser("nthChild: { position: 1, ofRule: { precedes: { kind: number, stopBy: end } } }");
+    let grep = TS::Tsx.ast_grep("[1, 2, 3]");
+    let matched = grep.root().find(rule).expect("first number should match");
+    assert_eq!(matched.text(), "1");
   }
 
   fn parse(s: &str) -> FunctionalPosition {

@@ -21,7 +21,7 @@ fn get_text_from_env<D: Doc>(var: &MetaVariable, ctx: &mut Ctx<'_, '_, D>) -> Op
 /// Both `start_char` and `end_char` support negative indexing,
 /// which counts character from the end of an array, moving backwards.
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Substring<T> {
   /// source meta variable to be transformed
   pub source: T,
@@ -63,7 +63,7 @@ fn resolve_char(opt: &Option<i32>, dft: i32, len: i32) -> usize {
 
 /// Replaces a substring in the meta variable's text content with another string.
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Replace<T> {
   /// source meta variable to be transformed
   pub source: T,
@@ -73,17 +73,25 @@ pub struct Replace<T> {
   pub replace: Regex,
   /// the replacement string
   pub by: String,
+  /// Replace only the first match. By default, all matches are replaced.
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub first_only: bool,
 }
 impl Replace<MetaVariable> {
   fn compute<D: Doc>(&self, ctx: &mut Ctx<'_, '_, D>) -> Option<String> {
     let text = get_text_from_env(&self.source, ctx)?;
-    Some(self.replace.replace_all(&text, &self.by).into_owned())
+    let result = if self.first_only {
+      self.replace.replace(&text, &self.by)
+    } else {
+      self.replace.replace_all(&text, &self.by)
+    };
+    Some(result.into_owned())
   }
 }
 
 /// Converts the source meta variable's text content to a specified case format.
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct Convert<T> {
   /// source meta variable to be transformed
   pub source: T,
@@ -128,10 +136,9 @@ pub(crate) fn parse_meta_var<L: Language>(
   lang: &L,
 ) -> Result<MetaVariable, TransformError> {
   let source = lang.pre_process_pattern(src);
-  if let Some(var) = lang.extract_meta_var(&source) {
-    Ok(var)
-  } else {
-    Err(TransformError::MalformedVar(src.to_string()))
+  match lang.extract_meta_var(&source) {
+    Some(var @ (MetaVariable::Capture(_, _) | MetaVariable::MultiCapture(_))) => Ok(var),
+    _ => Err(TransformError::MalformedVar(src.to_string())),
   }
 }
 
@@ -143,6 +150,7 @@ impl Trans<String> {
         source: parse_meta_var(&r.source, lang)?,
         replace: r.replace.clone(),
         by: r.by.clone(),
+        first_only: r.first_only,
       }),
       T::Substring(s) => T::Substring(Substring {
         source: parse_meta_var(&s.source, lang)?,
@@ -198,7 +206,9 @@ impl Trans<MetaVariable> {
     match s {
       MV::Capture(v, _) => v,
       MV::MultiCapture(v) => v,
-      MV::Dropped(_) | MV::Multiple => panic!("transform var must be named"),
+      MV::Dropped(_) | MV::Multiple => {
+        unreachable!("parse_meta_var rejects unnamed transform vars")
+      }
     }
   }
 }
@@ -236,6 +246,40 @@ mod test {
     match str_trans.parse(&TypeScript::Tsx) {
       Err(TransformError::MalformedVar(n)) => assert_eq!(n, "WRONG"),
       _ => panic!("should be malformed var"),
+    }
+  }
+
+  #[test]
+  fn test_transform_rejects_unnamed_source_vars() {
+    for src in ["$_", "$_FOO", "$$_", "$$_FOO", "$$$", "$$$_", "$$$_ARGS"] {
+      for yaml in [
+        format!("substring: {{ source: {src} }}"),
+        format!("replace: {{ source: {src}, replace: a, by: b }}"),
+        format!("convert: {{ source: {src}, toCase: upperCase }}"),
+        format!("rewrite: {{ source: {src}, rewriters: [r] }}"),
+      ] {
+        let trans = parse(&yaml).expect("should parse yaml");
+        match trans.parse(&TypeScript::Tsx) {
+          Err(TransformError::MalformedVar(n)) => assert_eq!(n, src),
+          _ => panic!("expected MalformedVar for `{yaml}`"),
+        }
+      }
+    }
+  }
+
+  #[test]
+  fn test_transform_deserialize_unnamed_source_does_not_panic() {
+    for src in ["$_", "$_FOO", "$$_", "$$$", "$$$_ARGS"] {
+      let mut map = HashMap::new();
+      map.insert(
+        "OUT".into(),
+        Transformation::Simplied(format!("substring({src}, startChar=1)")),
+      );
+      let env = DeserializeEnv::new(TypeScript::Tsx);
+      match Transform::deserialize(&map, &env) {
+        Err(TransformError::MalformedVar(n)) => assert_eq!(n, src),
+        _ => panic!("expected MalformedVar for string transform source `{src}`"),
+      }
     }
   }
 
@@ -297,6 +341,22 @@ mod test {
   }
 
   #[test]
+  fn test_replace_first_only() -> R {
+    let trans = parse(
+      r#"
+      replace:
+        source: "$A"
+        replace: '(\d)'
+        by: 'b$1'
+        firstOnly: true
+    "#,
+    )?;
+    let actual = get_transformed("let a = 123", "let a = $A", &trans).ok_or(())?;
+    assert_eq!(actual, "b123");
+    Ok(())
+  }
+
+  #[test]
   fn test_wrong_rule() {
     let parsed = parse(
       r#"
@@ -305,6 +365,14 @@ mod test {
     "#,
     );
     assert!(parsed.is_err());
+  }
+
+  #[test]
+  fn test_object_form_rejects_unknown_keys() {
+    assert!(parse("substring: { source: $A, endchar: -1 }").is_err());
+    assert!(parse("replace: { source: $A, replace: a, by: b, flags: i }").is_err());
+    assert!(parse("convert: { source: $A, toCase: camelCase, separatedby: [dash] }").is_err());
+    assert!(parse("rewrite: { source: $A, rewriters: [r], joinby: ',' }").is_err());
   }
 
   fn transform_env(trans: HashMap<String, Trans<String>>) -> HashMap<String, String> {

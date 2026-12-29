@@ -134,9 +134,27 @@ mod test {
   }
 
   #[test]
-  #[ignore]
   fn test_node_match() {
-    todo!()
+    let mut pinned = PinnedNodeData::new(Root::str("f(1, 2)", Tsx), |r| {
+      let mut found = r.root().find("f($A, $$$B)").unwrap();
+      for _ in 0..2 {
+        let args = found.get_env().clone();
+        found.get_env_mut().set_argument_env(args);
+      }
+      vec![found.clone(), found]
+    });
+    let expected = std::ptr::addr_of!(pinned.pin);
+    let matches = pinned.get_data();
+    for found in matches {
+      let mut env = found.get_env();
+      for _ in 0..2 {
+        env = env.argument_env().unwrap();
+        assert!(std::ptr::eq(env.get_match("A").unwrap().root(), expected));
+        let multi = env.get_multiple_matches("B");
+        assert_eq!(multi.len(), 1);
+        assert!(std::ptr::eq(multi[0].root(), expected));
+      }
+    }
   }
 
   fn return_vec() -> PinnedNodeData<StrDoc<Tsx>, Vec<NodeMatch<'static, StrDoc<Tsx>>>> {

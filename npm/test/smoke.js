@@ -37,8 +37,7 @@ function verifyBins(prefix, global = false) {
   for (const bin of ["ast-grep", "sg"]) {
     let output;
     if (process.platform === "win32") {
-      // Exercise the actual npm-generated global/local wrappers, including
-      // their call through node to the extensionless JavaScript bin target.
+      // Exercise npm's generated wrappers for both native and JS targets.
       const wrapper = path.join(binDir, `${bin}.cmd`);
       output = run("cmd.exe", ["/d", "/s", "/c", `""${wrapper}" --version"`], {
         env,
@@ -90,10 +89,10 @@ function createCliPackage(temp, platformPackage) {
   return pack(wrapperDir, temp);
 }
 
-function installCliPackage(tarball, prefix, global = false) {
+function installCliPackage(tarball, prefix, ...flags) {
   npm([
     "install",
-    ...(global ? ["--global"] : []),
+    ...flags,
     "--prefix",
     prefix,
     "--no-audit",
@@ -192,7 +191,15 @@ function runPackageSmokeTests() {
   const temp = fs.mkdtempSync(path.join(os.tmpdir(), "ast-grep-package-"));
   try {
     const platformPackage = createPlatformPackage(temp, suffix);
+    const direct = path.join(temp, "direct");
+    installCliPackage(platformPackage.tarball, direct);
+    verifyBins(direct);
+
     const wrapperTarball = createCliPackage(temp, platformPackage);
+    const fallback = path.join(temp, "fallback");
+    installCliPackage(wrapperTarball, fallback, "--ignore-scripts");
+    verifyBins(fallback);
+
     const local = path.join(temp, "local");
     installCliPackage(wrapperTarball, local);
     const cliDir = path.join(local, "node_modules/@ast-grep/cli");
@@ -206,7 +213,7 @@ function runPackageSmokeTests() {
     verifyCustomParserLoading(temp, cli, env);
 
     const global = path.join(temp, "global");
-    installCliPackage(wrapperTarball, global, true);
+    installCliPackage(wrapperTarball, global, "--global");
     verifyBins(global, true);
     console.log(
       `npm local/global installation, both binaries, search, rewrite and custom parser passed (${suffix}).`,

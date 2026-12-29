@@ -140,3 +140,118 @@ int helper(int value) { return value; }
 "#,
   );
 }
+
+#[test]
+fn c_rules_extract_functions_returning_pointers() {
+  const RULES: &str = include_str!("../src/default_rules/c.yml");
+  common::assert_outline_snapshot(
+    SupportLang::C,
+    RULES,
+    r#"
+char *name(void) { char *local(void); return 0; }
+char **names(int (*callback)(void)) { return 0; }
+int (*handler(int id))(int) { return 0; }
+int *((*factory(void)))(int) { return 0; }
+int (max)(int a, int b) { return a; }
+void *(*hook)(int);
+"#,
+    r#"
+- Function item exported name
+- Function item exported names
+- Function item exported handler
+- Function item exported factory
+- Function item exported (max)
+- Variable item exported hook
+"#,
+  );
+}
+
+#[test]
+fn cpp_rules_extract_functions_returning_pointers_and_references() {
+  const RULES: &str = include_str!("../src/default_rules/cpp.yml");
+  common::assert_outline_snapshot(
+    SupportLang::Cpp,
+    RULES,
+    r#"
+int *pointer() { return 0; }
+const int &Parser::reference() const { int *local(); return count; }
+int *(&factory())(int) { return target; }
+class Parser { int *next(); Parser &operator=(const Parser &); int *ptr; int &ref; int (*callback)(int); void *(*alloc)(int); };
+int *((*nested()))(int) { return 0; }
+struct Mixed { int *(&make())(int); void *(*hook)(int inner()); int *((*cb))(int); int (__stdcall *proc)(int); int *(((*deep())))(int); };
+int *(X::*member())(int) { return &X::target; }
+int (X::plain)(int a) { return a; }
+struct Members { int *(X::*get())(int); int (X::*ptr)(int); };
+struct Siblings { int *a, *f(); int *g(), *b; int *h(), *i(); int c, j(); };
+int *(X<void()>::*templated())(int) { return nullptr; }
+int (X /*::* */ ::commented)(int a) { return a; }
+struct Nested { int *(X<void()>::*get())(int); int *arr[sizeof([] { int hidden(); return 1; }())]; int *(*table)[2]; int *(*rows())[2]; };
+"#,
+    r#"
+- Function item exported pointer
+- Function item exported Parser::reference
+- Function item exported factory
+- Class item exported Parser
+  - Method private next
+  - Method private operator=
+  - Field private ptr
+  - Field private ref
+  - Field private callback
+  - Field private alloc
+- Function item exported nested
+- Struct item exported Mixed
+  - Method private make
+  - Field private hook
+  - Field private cb
+  - Field private proc
+  - Method private deep
+- Function item exported member
+- Function item exported (X::plain)
+- Struct item exported Members
+  - Method private get
+  - Field private ptr
+- Struct item exported Siblings
+  - Field private a
+  - Field private b
+  - Method private h
+  - Method private j
+- Function item exported templated
+- Function item exported (X /*::* */ ::commented)
+- Struct item exported Nested
+  - Method private get
+  - Field private arr
+  - Field private table
+  - Method private rows
+"#,
+  );
+}
+
+#[test]
+fn cpp_rules_extract_inline_method_definitions() {
+  const RULES: &str = include_str!("../src/default_rules/cpp.yml");
+  common::assert_outline_snapshot(
+    SupportLang::Cpp,
+    RULES,
+    r#"
+struct Node {
+  Node() {}
+  ~Node() {}
+  Node *next() { return this; }
+  const Node &self() const { return *this; }
+  int (*callback())(int) { return nullptr; }
+  friend Node *lookup(Node &n) { return &n; }
+};
+class Counter {
+  int value() const { return 0; }
+};
+"#,
+    r#"
+- Struct item exported Node
+  - Method private next
+  - Method private self
+  - Method private callback
+- Class item exported Counter
+  - Method private value
+"#,
+  );
+}

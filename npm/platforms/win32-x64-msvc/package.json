@@ -1,12 +1,16 @@
 {
   "name": "@ast-grep/cli-win32-x64-msvc",
-  "version": "0.51.3",
+  "version": "0.51.4",
   "os": [
     "win32"
   ],
   "cpu": [
     "x64"
   ],
+  "bin": {
+    "sg": "sg.exe",
+    "ast-grep": "ast-grep.exe"
+  },
   "files": [
     "ast-grep.exe",
     "sg.exe"

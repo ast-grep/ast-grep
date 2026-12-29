@@ -184,7 +184,7 @@ transform:
   E:
     substring:
       source: $B
-      startCar: 1",
+      startChar: 1",
     )
     .expect("should deser");
     let matcher = ser_rule.get_matcher(env).expect("should parse");

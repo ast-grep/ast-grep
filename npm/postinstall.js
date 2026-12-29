@@ -71,26 +71,17 @@ function installBinary(src, dest) {
 
 function main() {
   const sourceDir = resolveBinaryDir();
-  if (!sourceDir) {
-    console.error("Failed to locate @ast-grep/cli native binary.");
-    process.exit(1);
-  }
+  if (!sourceDir) return;
 
-  const src = path.join(sourceDir, binaryName);
-  const srcAlt = path.join(sourceDir, alternativeName);
-  const destBin = path.join(__dirname, binaryName);
-  const destAlt = path.join(__dirname, alternativeName);
-
+  // The sg shim requires ./ast-grep as JavaScript. Replace sg first so a
+  // failed install never leaves that shim pointing at a native executable.
   try {
-    installBinary(src, destBin);
-    installBinary(srcAlt, destAlt);
+    for (const name of [alternativeName, binaryName]) {
+      installBinary(path.join(sourceDir, name), path.join(__dirname, name));
+    }
   } catch (_) {
-    console.error("Failed to move @ast-grep/cli binaries into place.");
-    process.exit(1);
+    // Replacing the launchers is optional. The shims resolve the binary at runtime.
   }
-
-  // Keep the extensionless JS shims on Windows: npm-generated global wrappers
-  // call those bin targets through node, so removing them breaks global installs.
 }
 
 module.exports = {

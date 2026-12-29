@@ -19,10 +19,20 @@ rule:
   kind: function_definition
   has:
     field: declarator
+    any:
+      - matches: function
+      - has: { stopBy: end, matches: function }
+utils:
+  function:
     kind: function_declarator
     has:
       field: declarator
       pattern: $NAME
+      not:
+        kind: parenthesized_declarator
+        has:
+          stopBy: { not: { kind: parenthesized_declarator } }
+          kind: pointer_declarator
 name: $NAME
 isExported: true
 ---
@@ -68,9 +78,9 @@ rule:
     - kind: declaration
     - has:
         field: declarator
-        stopBy: end
-        kind: identifier
-        pattern: $NAME
+        any:
+          - { kind: identifier, pattern: $NAME }
+          - has: { stopBy: end, kind: identifier, pattern: $NAME }
     - not:
         has:
           field: declarator
@@ -91,9 +101,9 @@ rule:
   kind: field_declaration
   has:
     field: declarator
-    stopBy: end
-    kind: field_identifier
-    pattern: $NAME
+    any:
+      - { kind: field_identifier, pattern: $NAME }
+      - has: { stopBy: end, kind: field_identifier, pattern: $NAME }
 name: $NAME
 isPublic: true
 ---

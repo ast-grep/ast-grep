@@ -3,8 +3,18 @@ language: Python
 role: item
 symbolType: module
 rule:
-  pattern: import $NAME
+  pattern: $IMPORT
+  inside:
+    kind: import_statement
+  any:
+    - kind: dotted_name
+      pattern: $NAME
+    - kind: aliased_import
+      has:
+        field: name
+        pattern: $NAME
 name: $NAME
+signature: import $IMPORT
 isImport: true
 isExported: false
 ---

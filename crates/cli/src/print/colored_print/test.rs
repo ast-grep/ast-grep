@@ -213,6 +213,53 @@ fn test_overlap_print() {
   // test_overlap_print_impl(Heading::Auto);
 }
 
+fn test_chained_adjacent_matches_impl(heading: Heading) {
+  let src = "Some(1)\n// a\nSome(2)\n// b\nSome(3)\n";
+  let mut printer = make_test_printer().heading(heading).context((1, 1));
+  let lang = SgLang::from(SupportLang::Tsx);
+  let grep = lang.ast_grep(src);
+  let matches = grep.root().find_all("Some($A)").collect();
+  let buffer = printer
+    .get_processor()
+    .print_matches(matches, "test.tsx".as_ref())
+    .unwrap();
+  printer.process(buffer).unwrap();
+  let text = get_text(&printer);
+  assert_eq!(text.matches("Some(1)").count(), 1);
+  assert_eq!(text.matches("// a").count(), 1);
+  assert_eq!(text.matches("Some(2)").count(), 1);
+  assert_eq!(text.matches("// b").count(), 1);
+  assert_eq!(text.matches("Some(3)").count(), 1);
+  assert!(!text.contains("--"));
+  assert!(!text.contains('┤'));
+}
+
+#[test]
+fn test_chained_adjacent_matches() {
+  test_chained_adjacent_matches_impl(Heading::Always);
+  test_chained_adjacent_matches_impl(Heading::Never);
+}
+
+#[test]
+fn test_chained_after_context_matches() {
+  let src = "Some(1)\nSome(2)\nSome(3)\nSome(4)\n";
+  let mut printer = make_test_printer().heading(Heading::Never).context((0, 1));
+  let lang = SgLang::from(SupportLang::Tsx);
+  let grep = lang.ast_grep(src);
+  let matches = grep.root().find_all("Some($A)").collect();
+  let buffer = printer
+    .get_processor()
+    .print_matches(matches, "test.tsx".as_ref())
+    .unwrap();
+  printer.process(buffer).unwrap();
+  let text = get_text(&printer);
+  assert_eq!(text.matches("Some(1)").count(), 1);
+  assert_eq!(text.matches("Some(2)").count(), 1);
+  assert_eq!(text.matches("Some(3)").count(), 1);
+  assert_eq!(text.matches("Some(4)").count(), 1);
+  assert!(!text.contains("--"));
+}
+
 fn test_non_overlap_print_impl(heading: Heading) {
   let src = "
     Some(1)

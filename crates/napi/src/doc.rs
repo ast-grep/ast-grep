@@ -189,6 +189,30 @@ mod test {
   }
 
   #[test]
+  fn test_rewrite_utf16_multi_capture() {
+    let rules = ast_grep_config::from_yaml_string::<SupportLang>(
+      r#"
+id: rewrite-args
+language: JavaScript
+rule: { pattern: 'foo($$$ARGS)' }
+rewriters:
+  - id: rename
+    rule: { pattern: target }
+    fix: renamed
+transform:
+  RESULT:
+    rewrite: { source: $$$ARGS, rewriters: [rename] }
+"#,
+      &Default::default(),
+    )
+    .unwrap();
+    let grep = AstGrep::doc(make_doc("foo('hello 😀', target, z)"));
+    let matched = grep.root().find(&rules[0].matcher).unwrap();
+    let result = matched.get_env().get_transformed("RESULT").unwrap();
+    assert_eq!(Wrapper::encode_bytes(result), "'hello 😀', renamed, z");
+  }
+
+  #[test]
   fn test_js_doc_single_node_replace() {
     let doc = make_doc("console.log(1 + 2 + 3)");
     let mut grep = AstGrep::doc(doc);

@@ -860,7 +860,8 @@
             "type_parameters"
           ]
         }
-      }
+      },
+      "additionalProperties": false
     },
     "SerializableMatches": {
       "anyOf": [
@@ -981,6 +982,7 @@
           "format": "int32"
         }
       },
+      "additionalProperties": false,
       "required": [
         "source"
       ]
@@ -1000,8 +1002,13 @@
         "by": {
           "description": "the replacement string",
           "type": "string"
+        },
+        "firstOnly": {
+          "description": "Replace only the first match. By default, all matches are replaced.",
+          "type": "boolean"
         }
       },
+      "additionalProperties": false,
       "required": [
         "source",
         "replace",
@@ -1031,6 +1038,7 @@
           }
         }
       },
+      "additionalProperties": false,
       "required": [
         "source",
         "toCase"
@@ -1080,6 +1088,7 @@
           ]
         }
       },
+      "additionalProperties": false,
       "required": [
         "source",
         "rewriters"

@@ -48,6 +48,11 @@ function registerPackageSelectionTests() {
       assert.equal(native.version, cli.version);
       assert.ok(native.os.includes(platform));
       assert.ok(native.cpu.includes(arch));
+      for (const command of ["ast-grep", "sg"]) {
+        const file = platform === "win32" ? `${command}.exe` : command;
+        assert.equal(native.bin[command], file);
+        assert.ok(native.files.includes(file));
+      }
       if (family) assert.ok(native.libc.includes(family));
     });
   }
@@ -61,6 +66,27 @@ function registerPackageSelectionTests() {
 
 function registerInstallBinaryTests() {
   const { installBinary } = require("../postinstall.js");
+
+  test("keeps the JS launcher when sg cannot be replaced", (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "ast-grep-shims-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const dir = path.join(root, "npm");
+    const native = path.join(root, "target", "release");
+    fs.mkdirSync(native, { recursive: true });
+    fs.mkdirSync(path.join(dir, "sg"), { recursive: true }); // Block rename.
+    fs.writeFileSync(path.join(dir, "ast-grep"), "js shim");
+    for (const bin of ["ast-grep", "sg"]) {
+      fs.writeFileSync(path.join(native, bin), "native binary");
+    }
+    const module = { exports: {} };
+    vm.runInNewContext(source, {
+      module,
+      __dirname: dir,
+      process: { platform: "darwin", arch: "arm64", pid: process.pid },
+      require: Object.assign((name) => require(name), { main: module }),
+    });
+    assert.equal(fs.readFileSync(path.join(dir, "ast-grep"), "utf8"), "js shim");
+  });
 
   function setup() {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "ast-grep-install-"));
