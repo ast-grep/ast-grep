@@ -19,8 +19,13 @@ use std::sync::{Arc, mpsc};
 /// * StdInWorker: parse text content from standard input stream
 pub trait Worker: Sync + Send {
   /// `consume_items` will run in a separate single thread.
-  /// printing matches or error reporting can happen here.
-  fn consume_items<P: Printer>(&self, items: Items<P::Processed>, printer: P) -> Result<ExitCode>;
+  /// Printing matches can happen here. It runs once per pass over the input,
+  /// so `--update-all=NUM` may call it multiple times in one CLI run.
+  fn consume_items<P: Printer>(&self, items: Items<P::Processed>, printer: &mut P) -> Result<()>;
+
+  /// Runs exactly once after all passes are consumed.
+  /// Final tracing, error reporting and exit code are decided here.
+  fn finish(&self) -> Result<ExitCode>;
 }
 
 /// A trait to abstract how ast-grep discovers, parses and processes files.
@@ -49,11 +54,24 @@ pub trait PathWorker: Worker {
     false
   }
 
-  fn run_path<P: Printer>(self, printer: P) -> Result<ExitCode>
+  /// Reset per-pass state before the files are processed again.
+  /// Per-pass state, e.g. trace and diagnostics count, describes the last pass only.
+  fn reset_pass(&self) {
+    self.get_trace().reset();
+  }
+
+  /// Process all files, repeating while the printer requests another pass.
+  fn run_path<P: Printer>(self, mut printer: P) -> Result<ExitCode>
   where
     Self: Sized + 'static,
   {
-    run_worker(Arc::new(self), printer)
+    let worker = Arc::new(self);
+    run_worker(worker.clone(), &mut printer)?;
+    while printer.next_pass() {
+      worker.reset_pass();
+      run_worker(worker.clone(), &mut printer)?;
+    }
+    worker.finish()
   }
 }
 
@@ -64,11 +82,12 @@ pub trait StdInWorker: Worker {
     processor: &P::Processor,
   ) -> Result<Vec<P::Processed>>;
 
-  fn run_std_in<P: Printer>(&self, printer: P) -> Result<ExitCode> {
+  fn run_std_in<P: Printer>(&self, mut printer: P) -> Result<ExitCode> {
     let source = std::io::read_to_string(std::io::stdin())?;
     let processor = printer.get_processor();
     if let Ok(items) = self.parse_stdin::<P>(source, &processor) {
-      self.consume_items(Items::once(items)?, printer)
+      self.consume_items(Items::once(items)?, &mut printer)?;
+      self.finish()
     } else {
       // return exit code 2 on parse error
       Ok(ExitCode::from(2))
@@ -147,8 +166,8 @@ fn filter_result(
 
 fn run_worker<W: PathWorker + ?Sized + 'static, P: Printer>(
   worker: Arc<W>,
-  printer: P,
-) -> Result<ExitCode> {
+  printer: &mut P,
+) -> Result<()> {
   let (tx, rx) = mpsc::channel();
   let w = worker.clone();
   let walker = worker.build_walk()?;
@@ -199,7 +218,7 @@ fn run_worker<W: PathWorker + ?Sized + 'static, P: Printer>(
   worker.consume_items(Items(rx), printer)
 }
 
-pub struct MaxItemCounter(AtomicUsize);
+pub struct MaxItemCounter(AtomicUsize, u16);
 
 impl MaxItemCounter {
   /// The baseline is to pack two usize (max and curr item)
@@ -207,7 +226,14 @@ impl MaxItemCounter {
   pub const BASELINE: usize = 2usize << 20;
 
   pub fn new(max: u16) -> Self {
-    Self(AtomicUsize::new(max as usize + Self::BASELINE))
+    Self(AtomicUsize::new(max as usize + Self::BASELINE), max)
+  }
+
+  /// restore the full limit, e.g. for another pass of `--update-all=NUM`
+  pub fn reset(&self) {
+    self
+      .0
+      .store(self.1 as usize + Self::BASELINE, Ordering::Release);
   }
 
   /// returning the actual reserved count
@@ -344,6 +370,16 @@ mod tests {
     // Next claim should return 0
     let claimed = counter.claim(1);
     assert_eq!(claimed, 0);
+  }
+
+  #[test]
+  fn test_max_item_counter_reset() {
+    let counter = MaxItemCounter::new(2);
+    assert_eq!(counter.claim(5), 2);
+    assert!(counter.reached_max());
+    counter.reset();
+    assert!(!counter.reached_max());
+    assert_eq!(counter.claim(5), 2);
   }
 
   #[test]

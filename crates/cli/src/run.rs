@@ -1,5 +1,6 @@
 use std::path::Path;
 use std::process::ExitCode;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use ast_grep_config::{Fixer, Rule, parse_selector};
@@ -121,13 +122,15 @@ impl MatcherArg {
 }
 
 #[derive(Parser)]
+// update_all is shared with scan, which needs no --rewrite
+#[command(mut_arg("update_all", |arg| arg.requires("rewrite")))]
 pub struct RunArg {
   // search pattern related options
   #[clap(flatten)]
   matcher: MatcherArg,
 
   /// String to replace the matched AST node.
-  #[clap(short, long, value_name = "FIX", required_if_eq("update_all", "true"))]
+  #[clap(short, long, value_name = "FIX")]
   rewrite: Option<String>,
 
   /// The language of the pattern query.
@@ -225,30 +228,50 @@ fn run_pattern_with_printer(arg: RunArg, printer: impl Printer + 'static) -> Res
   } else if arg.lang.is_some() {
     RunWithSpecificLang::new(arg, trace)?.run_path(printer)
   } else {
-    RunWithInferredLang { arg, trace }.run_path(printer)
+    RunWithInferredLang {
+      arg,
+      trace,
+      has_matches: AtomicBool::new(false),
+    }
+    .run_path(printer)
   }
+}
+
+/// Print one pass of items and record whether any pass has matches.
+fn consume_matches<P: Printer>(
+  items: Items<P::Processed>,
+  printer: &mut P,
+  has_matches: &AtomicBool,
+) -> Result<()> {
+  printer.before_print()?;
+  for item in items {
+    printer.process(item)?;
+    has_matches.store(true, Ordering::Release);
+  }
+  printer.after_print()
+}
+
+fn match_exit_code(has_matches: &AtomicBool) -> ExitCode {
+  ExitCode::from(if has_matches.load(Ordering::Acquire) {
+    0
+  } else {
+    1
+  })
 }
 
 struct RunWithInferredLang {
   arg: RunArg,
   trace: RunTrace,
+  /// whether any pass has matches, later passes of `--update-all=NUM` may find nothing
+  has_matches: AtomicBool,
 }
 impl Worker for RunWithInferredLang {
-  fn consume_items<P: Printer>(
-    &self,
-    items: Items<P::Processed>,
-    mut printer: P,
-  ) -> Result<ExitCode> {
-    let printer = &mut printer;
-    let mut has_matches = false;
-    printer.before_print()?;
-    for item in items {
-      printer.process(item)?;
-      has_matches = true
-    }
-    printer.after_print()?;
+  fn consume_items<P: Printer>(&self, items: Items<P::Processed>, printer: &mut P) -> Result<()> {
+    consume_matches(items, printer, &self.has_matches)
+  }
+  fn finish(&self) -> Result<ExitCode> {
     self.trace.print()?;
-    Ok(ExitCode::from(if has_matches { 0 } else { 1 }))
+    Ok(match_exit_code(&self.has_matches))
   }
 }
 
@@ -317,6 +340,8 @@ struct RunWithSpecificLang {
   rule: Rule,
   rewrite: Option<Fixer>,
   stats: RunTrace,
+  /// whether any pass has matches, later passes of `--update-all=NUM` may find nothing
+  has_matches: AtomicBool,
 }
 
 impl RunWithSpecificLang {
@@ -335,31 +360,24 @@ impl RunWithSpecificLang {
       rule: pattern_ret?,
       rewrite,
       stats,
+      has_matches: AtomicBool::new(false),
     })
   }
 }
 
 impl Worker for RunWithSpecificLang {
-  fn consume_items<P: Printer>(
-    &self,
-    items: Items<P::Processed>,
-    mut printer: P,
-  ) -> Result<ExitCode> {
-    printer.before_print()?;
-    let mut has_matches = false;
-    for item in items {
-      printer.process(item)?;
-      has_matches = true;
-    }
-    printer.after_print()?;
+  fn consume_items<P: Printer>(&self, items: Items<P::Processed>, printer: &mut P) -> Result<()> {
+    consume_matches(items, printer, &self.has_matches)
+  }
+  fn finish(&self) -> Result<ExitCode> {
     self.stats.print()?;
-    if !has_matches
+    if !self.has_matches.load(Ordering::Acquire)
       && let Rule::Pattern(pattern) = &self.rule
       && pattern.has_error()
     {
       return Err(anyhow::anyhow!(EC::PatternHasError));
     }
-    Ok(ExitCode::from(if has_matches { 0 } else { 1 }))
+    Ok(match_exit_code(&self.has_matches))
   }
 }
 
@@ -500,7 +518,7 @@ mod test {
         interactive: false,
         json: None,
         files_with_matches: false,
-        update_all: false,
+        update_all: None,
         inspect: Default::default(),
       },
       context: ContextArgs {

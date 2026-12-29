@@ -240,6 +240,9 @@ mod test_cli {
     ok("run -p test dir1 dir2 dir3"); // multiple paths
     ok("run -p testm -r restm -U"); // update all
     ok("run -p testm -r restm --update-all"); // update all
+    ok("run -p testm -r restm --update-all=3"); // repeat update
+    ok("run -p testm -r restm -U=3");
+    ok("run -p testm -r restm -U dir"); // arg after -U should not be parsed as NUM
     ok("run -p test --json compact"); // argument after --json should not be parsed as JsonStyle
     ok("run -p test --json=pretty dir");
     ok("run -p test --json dir"); // arg after --json should not be parsed as JsonStyle
@@ -264,6 +267,9 @@ mod test_cli {
     error("run -p test -i --json dir"); // conflict
     error("run -p test -U");
     error("run -p test --update-all");
+    error("run -p test --update-all=2"); // requires rewrite
+    error("run -p testm -r restm --update-all=0");
+    error("run -p testm -r restm --update-all=abc");
     error("run -p test --strictness not");
     error("run -p test -l rs --debug-query=not");
     error("run -p test --selector");
@@ -319,6 +325,9 @@ mod test_cli {
     error("scan --include-metadata"); // requires json
     error("scan --threads");
     error("scan --files-with-matches -U");
+    ok("scan --update-all=3");
+    error("scan --update-all=0");
+    error("scan --files-with-matches --update-all=2");
     error("scan --files-with-matches --json");
   }
 

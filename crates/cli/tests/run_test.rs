@@ -374,6 +374,79 @@ fn test_update_all_rewrites_every_script_in_html() -> Result<()> {
 }
 
 #[test]
+fn test_update_all_repeats_rewrite_passes() -> Result<()> {
+  // nested matches are not reentrant, so each pass only unwraps the outermost call
+  let source = "foo(foo(foo(1)))";
+  for (flag, expected) in [
+    ("-U", "foo(foo(1))"),
+    ("--update-all=1", "foo(foo(1))"),
+    ("--update-all=2", "foo(1)"),
+    ("-U=10", "1"), // stops once no further change is made
+  ] {
+    let dir = create_test_files([("a.js", source)])?;
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(["-p", "foo($A)", "-r", "$A", flag])
+      .assert()
+      .success();
+    let updated = std::fs::read_to_string(dir.path().join("a.js"))?;
+    assert_eq!(updated, expected, "{flag}");
+  }
+  Ok(())
+}
+
+#[test]
+fn test_update_all_repeat_rejects_stdin() -> Result<()> {
+  Command::new(cargo_bin!())
+    .args([
+      "-p",
+      "foo($A)",
+      "-r",
+      "$A",
+      "-l",
+      "js",
+      "--stdin",
+      "--update-all=2",
+    ])
+    .write_stdin("foo(foo(1))")
+    .assert()
+    .code(7)
+    .stderr(contains("Repeated rewrite is incompatible"));
+  Ok(())
+}
+
+#[test]
+fn test_update_all_repeat_prints_trace_once() -> Result<()> {
+  let dir = create_test_files([("a.js", "foo(foo(foo(1)))")])?;
+  let output = Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["-p", "foo($A)", "-r", "$A", "-U=10", "--inspect=summary"])
+    .assert()
+    .success()
+    .get_output()
+    .clone();
+  let stderr = String::from_utf8(output.stderr)?;
+  assert_eq!(stderr.matches("scannedFileCount").count(), 1, "{stderr}");
+  assert!(stderr.contains("scannedFileCount=1"), "{stderr}");
+  Ok(())
+}
+
+#[test]
+fn test_update_all_repeat_keeps_first_pass_matches() -> Result<()> {
+  // the pattern has an ERROR node, the converged last pass matching nothing is not an error
+  let dir = create_test_files([("a.js", "foo(foo(1)) +")])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["-p", "foo($A) +", "-r", "$A +", "-l", "js", "-U=5"])
+    .assert()
+    .success()
+    .stderr(contains("ERROR node").not());
+  let updated = std::fs::read_to_string(dir.path().join("a.js"))?;
+  assert_ne!(updated, "foo(foo(1)) +");
+  Ok(())
+}
+
+#[test]
 fn test_inspect() -> Result<()> {
   let dir = create_test_files([("a.js", "alert(1)"), ("b.js", "alert(456)")])?;
   Command::new(cargo_bin!())

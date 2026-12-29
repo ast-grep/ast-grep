@@ -52,15 +52,21 @@ pub trait Printer {
   /// Runs processed output from processor. This runs multiple times.
   fn process(&mut self, processed: Self::Processed) -> Result<()>;
 
-  /// Run before all printing. One CLI will run this exactly once.
+  /// Run before all printing. One CLI will run this exactly once per pass.
   #[inline]
   fn before_print(&mut self) -> Result<()> {
     Ok(())
   }
-  /// Run after all printing. One CLI will run this exactly once.
+  /// Run after all printing. One CLI will run this exactly once per pass.
   #[inline]
   fn after_print(&mut self) -> Result<()> {
     Ok(())
+  }
+  /// Called after a pass over all files. Returns true if files should be processed again,
+  /// e.g. `--update-all=NUM` made changes that may produce new matches.
+  #[inline]
+  fn next_pass(&mut self) -> bool {
+    false
   }
 }
 

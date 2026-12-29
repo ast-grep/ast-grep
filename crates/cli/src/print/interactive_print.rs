@@ -11,6 +11,7 @@ use smallvec::{SmallVec, smallvec};
 
 use std::borrow::Cow;
 use std::io::Write;
+use std::num::NonZeroU32;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 
@@ -20,19 +21,38 @@ pub struct InteractivePrinter {
   accept_all: bool,
   from_stdin: bool,
   committed_cnt: usize,
+  /// whether the current pass has modified any file content
+  pass_changed: bool,
+  /// how many more passes `--update-all=NUM` may run after the current one
+  remaining_passes: u32,
+  /// unfixable diagnostics of a pass that may be followed by another pass.
+  /// Only the last pass reports them, so they are not repeated for every pass.
+  pending_highlights: Vec<Buffer>,
   inner: InnerPrinter,
 }
 
 impl InteractivePrinter {
-  pub fn new(inner: InnerPrinter, accept_all: bool, from_stdin: bool) -> Result<Self> {
+  /// `update_all` is the number of passes from `--update-all`, `None` means confirm each change.
+  pub fn new(
+    inner: InnerPrinter,
+    update_all: Option<NonZeroU32>,
+    from_stdin: bool,
+  ) -> Result<Self> {
+    let accept_all = update_all.is_some();
+    let passes = update_all.map_or(1, NonZeroU32::get);
     if from_stdin && !accept_all {
       Err(anyhow::anyhow!(EC::StdInIsNotInteractive))
+    } else if from_stdin && passes > 1 {
+      Err(anyhow::anyhow!(EC::StdInCannotRepeatUpdate))
     } else {
       Ok(Self {
         accept_all,
         from_stdin,
         inner,
         committed_cnt: 0,
+        pass_changed: false,
+        remaining_passes: passes - 1,
+        pending_highlights: vec![],
       })
     }
   }
@@ -53,18 +73,24 @@ impl InteractivePrinter {
     utils::prompt(VIEW_PROMPT, "qe", Some('\n')).expect("cannot fail")
   }
 
-  fn rewrite_action(&self, diffs: Diffs<()>, path: &Path) -> Result<()> {
+  fn rewrite_action(&mut self, diffs: Diffs<()>, path: &Path) -> Result<()> {
     if diffs.contents.is_empty() {
       return Ok(());
     }
     let new_content = apply_rewrite(&diffs);
     if self.from_stdin {
       println!("{new_content}");
-      Ok(())
     } else {
       write_atomically(path, &diffs.old_source, &new_content)
-        .with_context(|| EC::WriteFile(path.to_path_buf()))
+        .with_context(|| EC::WriteFile(path.to_path_buf()))?;
     }
+    self.pass_changed |= new_content != diffs.old_source;
+    Ok(())
+  }
+
+  /// Whether the current pass will be followed by another one if it changes any file.
+  fn may_repeat(&self) -> bool {
+    self.accept_all && self.remaining_passes > 0
   }
 
   fn process_highlights(&mut self, highlights: Highlights<Buffer>) -> Result<()> {
@@ -73,6 +99,10 @@ impl InteractivePrinter {
       first_line,
       inner,
     } = highlights;
+    if self.may_repeat() {
+      self.pending_highlights.push(inner);
+      return Ok(());
+    }
     if self.accept_all {
       return self.inner.process(inner);
     }
@@ -149,7 +179,25 @@ impl Printer for InteractivePrinter {
     if self.committed_cnt > 0 {
       eprintln!("Applied {} changes", self.committed_cnt);
     }
+    let pending = std::mem::take(&mut self.pending_highlights);
+    // a pass without change is the last one, report its diagnostics.
+    // Otherwise, the next pass will report diagnostics on the updated files.
+    if !self.pass_changed {
+      for highlights in pending {
+        self.inner.process(highlights)?;
+      }
+    }
     self.inner.after_print()
+  }
+
+  fn next_pass(&mut self) -> bool {
+    if !self.pass_changed || self.remaining_passes == 0 {
+      return false;
+    }
+    self.remaining_passes -= 1;
+    self.pass_changed = false;
+    self.committed_cnt = 0;
+    true
   }
 }
 

@@ -48,6 +48,7 @@ pub enum ErrorContext {
   ParseSelector,
   LanguageNotSpecified,
   StdInIsNotInteractive,
+  StdInCannotRepeatUpdate,
   PatternHasError,
   // Scan
   DuplicateRuleId(String),
@@ -87,7 +88,7 @@ impl ErrorContext {
       TestFail(_) | TestSnapshotMismatch(_) => 4,
       NoTestDirConfigured | NoUtilDirConfigured => 5,
       ReadConfiguration | ReadRule(_) | WalkRuleDir(_) | WriteFile(_) => 6,
-      StdInIsNotInteractive | TrustRequiresInteractiveTerminal => 7,
+      StdInIsNotInteractive | StdInCannotRepeatUpdate | TrustRequiresInteractiveTerminal => 7,
       ParseTest(_)
       | ParseRule(_)
       | ParseConfiguration
@@ -249,6 +250,11 @@ impl ErrorMessage {
       StdInIsNotInteractive => Self::new(
         "Interactive mode is incompatible with parsing code from StdIn.",
         "`--interactive` needs StdIn, but it is used as source code. Please use files as input.",
+        TOOL_OVERVIEW,
+      ),
+      StdInCannotRepeatUpdate => Self::new(
+        "Repeated rewrite is incompatible with parsing code from StdIn.",
+        "`--update-all=NUM` cannot rewrite code from StdIn more than once. Please use files as input.",
         TOOL_OVERVIEW,
       ),
       PatternHasError => Self::new(

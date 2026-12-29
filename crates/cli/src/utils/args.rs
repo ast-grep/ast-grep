@@ -14,6 +14,7 @@ use ignore::{
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
+use std::num::NonZeroU32;
 use std::path::PathBuf;
 
 /// input related options
@@ -131,9 +132,22 @@ pub struct OutputArgs {
   #[clap(short, long)]
   pub interactive: bool,
 
-  /// Apply all rewrite without confirmation if true.
-  #[clap(short = 'U', long)]
-  pub update_all: bool,
+  /// Apply all rewrites without confirmation.
+  ///
+  /// You can pass an optional number by using `--update-all=<NUM>` syntax to
+  /// repeat the rewrite up to NUM times, stopping early once a pass makes no change.
+  /// This is useful when a rewrite produces new code that matches again.
+  /// Note, the update-all flag must use `=` to specify its value.
+  #[clap(
+      short = 'U',
+      long,
+      value_name = "NUM",
+      num_args(0..=1),
+      require_equals = true,
+      default_missing_value = "1",
+      value_parser = clap::value_parser!(NonZeroU32),
+  )]
+  pub update_all: Option<NonZeroU32>,
 
   /// Print only the paths with at least one match and suppress match contents.
   ///
@@ -184,7 +198,7 @@ pub struct OutputArgs {
 impl OutputArgs {
   // either explicit interactive or implicit update_all
   pub fn needs_interactive(&self) -> bool {
-    self.interactive || self.update_all
+    self.interactive || self.update_all.is_some()
   }
 }
 

@@ -96,6 +96,11 @@ impl FileTrace {
   pub fn add_skipped(&self) {
     self.files_skipped.fetch_add(1, Ordering::AcqRel);
   }
+  /// clear counts before files are processed again, e.g. by `--update-all=NUM`
+  pub fn reset(&self) {
+    self.files_scanned.store(0, Ordering::Release);
+    self.files_skipped.store(0, Ordering::Release);
+  }
 }
 
 pub struct TraceInfo<T, W: Write> {

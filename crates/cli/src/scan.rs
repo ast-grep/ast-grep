@@ -194,24 +194,32 @@ impl ScanWithConfig {
     })
   }
 }
+/// Print one pass of scanned items.
+fn consume_scanned<P: Printer>(items: Items<P::Processed>, printer: &mut P) -> Result<()> {
+  printer.before_print()?;
+  for item in items {
+    printer.process(item)?;
+  }
+  printer.after_print()
+}
+
+fn diagnostic_exit_code(error_count: &AtomicUsize) -> Result<ExitCode> {
+  let error_count = error_count.load(Ordering::Acquire);
+  if error_count > 0 {
+    Err(anyhow::anyhow!(EC::DiagnosticError(error_count)))
+  } else {
+    Ok(ExitCode::SUCCESS)
+  }
+}
+
 impl Worker for ScanWithConfig {
-  fn consume_items<P: Printer>(
-    &self,
-    items: Items<P::Processed>,
-    mut printer: P,
-  ) -> Result<ExitCode> {
-    printer.before_print()?;
-    for item in items {
-      printer.process(item)?;
-    }
-    printer.after_print()?;
+  fn consume_items<P: Printer>(&self, items: Items<P::Processed>, printer: &mut P) -> Result<()> {
+    consume_scanned(items, printer)
+  }
+  fn finish(&self) -> Result<ExitCode> {
     self.trace.print()?;
-    let error_count = self.error_count.load(Ordering::Acquire);
-    if error_count > 0 {
-      Err(anyhow::anyhow!(EC::DiagnosticError(error_count)))
-    } else {
-      Ok(ExitCode::SUCCESS)
-    }
+    // error_count is reset for every pass, so it reflects files after all rewrites
+    diagnostic_exit_code(&self.error_count)
   }
 }
 
@@ -316,6 +324,14 @@ impl PathWorker for ScanWithConfig {
     Ok(ret)
   }
 
+  fn reset_pass(&self) {
+    self.get_trace().reset();
+    self.error_count.store(0, Ordering::Release);
+    if let Some(counter) = &self.max_item_counter {
+      counter.reset();
+    }
+  }
+
   fn should_stop(&self) -> bool {
     match &self.max_item_counter {
       Some(max) => max.reached_max(),
@@ -353,22 +369,11 @@ impl ScanStdin {
 }
 
 impl Worker for ScanStdin {
-  fn consume_items<P: Printer>(
-    &self,
-    items: Items<P::Processed>,
-    mut printer: P,
-  ) -> Result<ExitCode> {
-    printer.before_print()?;
-    for item in items {
-      printer.process(item)?;
-    }
-    printer.after_print()?;
-    let error_count = self.error_count.load(Ordering::Acquire);
-    if error_count > 0 {
-      Err(anyhow::anyhow!(EC::DiagnosticError(error_count)))
-    } else {
-      Ok(ExitCode::SUCCESS)
-    }
+  fn consume_items<P: Printer>(&self, items: Items<P::Processed>, printer: &mut P) -> Result<()> {
+    consume_scanned(items, printer)
+  }
+  fn finish(&self) -> Result<ExitCode> {
+    diagnostic_exit_code(&self.error_count)
   }
 }
 
@@ -514,7 +519,7 @@ rule:
         interactive: false,
         json: None,
         files_with_matches: false,
-        update_all: false,
+        update_all: None,
         color: ColorArg::Never,
         inspect: Default::default(),
       },

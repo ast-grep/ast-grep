@@ -174,6 +174,62 @@ fn test_sg_scan_update_all_reports_unfixable_rules() -> Result<()> {
 }
 
 #[test]
+fn test_sg_scan_update_all_repeats_fix_passes() -> Result<()> {
+  let rule = "id: unwrap-foo\nlanguage: JavaScript\nrule:\n  pattern: foo($A)\nfix: $A\n";
+  for (flag, expected) in [("--update-all", "foo(foo(1))"), ("--update-all=5", "1")] {
+    let dir = create_test_files([
+      ("sgconfig.yml", CONFIG),
+      ("rules/unwrap-foo.yml", rule),
+      ("test.js", "foo(foo(foo(1)))"),
+    ])?;
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(["scan", flag, "--color", "never"])
+      .assert()
+      .success();
+    let updated = std::fs::read_to_string(dir.path().join("test.js"))?;
+    assert_eq!(updated, expected, "{flag}");
+  }
+  Ok(())
+}
+
+#[test]
+fn test_sg_scan_update_all_repeats_past_unfixable_errors() -> Result<()> {
+  let fix_rule = "id: unwrap-foo\nlanguage: JavaScript\nrule:\n  pattern: foo($A)\nfix: $A\n";
+  let error_rule = UNFIXABLE_JS_RULE.replace("severity: warning", "severity: error");
+  let dir = create_test_files([
+    ("sgconfig.yml", CONFIG),
+    ("rules/unwrap-foo.yml", fix_rule),
+    ("rules/no-console.yml", error_rule.as_str()),
+    ("test.js", "foo(foo(foo(1)));\nconsole.log(1);\n"),
+  ])?;
+  let output = Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args([
+      "scan",
+      "--update-all=5",
+      "--color",
+      "never",
+      "--report-style",
+      "short",
+      "--inspect=summary",
+    ])
+    .assert()
+    .failure()
+    .get_output()
+    .clone();
+  let updated = std::fs::read_to_string(dir.path().join("test.js"))?;
+  assert_eq!(updated, "1;\nconsole.log(1);\n");
+  // diagnostics and trace are reported once, for the last pass
+  let stdout = String::from_utf8(output.stdout)?;
+  assert_eq!(stdout.matches("no-console").count(), 1, "{stdout}");
+  let stderr = String::from_utf8(output.stderr)?;
+  assert_eq!(stderr.matches("effectiveRuleCount").count(), 1, "{stderr}");
+  assert_eq!(stderr.matches("scannedFileCount=1").count(), 1, "{stderr}");
+  Ok(())
+}
+
+#[test]
 fn test_sg_scan_update_all_in_host_and_injected_languages() -> Result<()> {
   let dir = create_test_files([
     ("sgconfig.yml", CONFIG),
