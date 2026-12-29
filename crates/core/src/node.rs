@@ -433,6 +433,14 @@ mod test {
   }
 
   #[test]
+  fn test_find_keeps_captures_from_first_success() {
+    let root = Tsx.ast_grep("pair(a, b); pair(c, c); pair(d, d);");
+    let node = root.root().find("pair($A, $A)").unwrap();
+    assert_eq!(node.text(), "pair(c, c)");
+    assert_eq!(node.get_env().get_match("A").unwrap().text(), "c");
+  }
+
+  #[test]
   fn test_field_children() {
     let root = Tsx.ast_grep("let a = 123");
     let node = root.root().find("let a = $A").unwrap();
