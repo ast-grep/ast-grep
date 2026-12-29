@@ -98,6 +98,12 @@ pub struct SerializableItemRule<L> {
   /// Common outline extractor fields.
   #[serde(flatten)]
   pub common: SerializableOutlineCommon<L>,
+  /// Limit member extraction to the subtree of this field.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub member_field: Option<String>,
+  /// Descendants eligible for separate item extraction within this scope.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub nested_items: Option<Box<SerializableRule>>,
   /// Whether this item is an import/dependency edge.
   pub is_import: Option<SerializablePredicate>,
   /// Whether this item belongs to the file/module public surface.
@@ -244,9 +250,25 @@ impl OutlinePredicate {
   }
 }
 
+pub(crate) fn compile_nested_items<L: Language>(
+  rule: &RuleConfig<L>,
+  nested: Option<Box<SerializableRule>>,
+) -> Result<Option<Rule>, RuleSerializeError> {
+  nested
+    .map(|r| {
+      rule
+        .matcher
+        .get_env(rule.language.clone())
+        .deserialize_rule(*r)
+    })
+    .transpose()
+}
+
 /// Runnable item extractor for top-level file/module structure.
 pub struct ItemExtractor<L: Language> {
   pub common: ExtractorCommon<L>,
+  pub(crate) member_field: Option<String>,
+  pub(crate) nested_items: Option<Rule>,
   is_import: OutlinePredicate,
   is_exported: OutlinePredicate,
 }
@@ -259,14 +281,19 @@ impl<L: Language> ItemExtractor<L> {
   ) -> Result<Self, OutlineRuleError> {
     let SerializableItemRule {
       common,
+      member_field,
+      nested_items,
       is_import,
       is_exported,
     } = item;
     let common = ExtractorCommon::try_from(common, globals, detail)?;
+    let nested_items = compile_nested_items(&common.rule, nested_items)?;
     let is_import = common.compile_predicate(is_import, false)?;
     let is_exported = common.compile_predicate(is_exported, true)?;
     Ok(Self {
       common,
+      member_field,
+      nested_items,
       is_import,
       is_exported,
     })
@@ -825,6 +852,8 @@ pattern: function $NAME() { $$$BODY }
         name: "$NAME".into(),
         signature: Some("function $NAME()".into()),
       },
+      member_field: None,
+      nested_items: None,
       is_import: None,
       is_exported: Some(SerializablePredicate::Literal(true)),
     });
