@@ -976,6 +976,7 @@
           }
         }
       },
+      "additionalProperties": false,
       "required": [
         "id",
         "fix",
