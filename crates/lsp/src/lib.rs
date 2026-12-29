@@ -25,7 +25,9 @@ pub use tower_lsp_server::{LspService, Server};
 pub trait LSPLang: LanguageExt + Eq + Send + Sync + FromStr + 'static {}
 impl<T> LSPLang for T where T: LanguageExt + Eq + Send + Sync + FromStr + 'static {}
 
-type Notes = BTreeMap<(u32, u32, u32, u32), Arc<String>>;
+type NoteRange = (u32, u32, u32, u32);
+type Notes = BTreeMap<NoteRange, Arc<String>>;
+type HoverNote<'a> = (NoteRange, &'a Arc<String>);
 
 struct VersionedAst<D: Doc> {
   version: i32,
@@ -765,7 +767,7 @@ enum LspError {
   NoActionableFix,
 }
 
-fn note_contains(pos: &(u32, u32, u32, u32), line: u32, column: u32) -> bool {
+fn note_contains(pos: &NoteRange, line: u32, column: u32) -> bool {
   if pos.0 > line || pos.2 < line {
     return false;
   }
@@ -775,23 +777,21 @@ fn note_contains(pos: &(u32, u32, u32, u32), line: u32, column: u32) -> bool {
   true
 }
 
-fn find_hover_note(
-  notes: &Notes,
-  line: u32,
-  column: u32,
-) -> Option<((u32, u32, u32, u32), &Arc<String>)> {
+fn find_hover_note(notes: &Notes, line: u32, column: u32) -> Option<HoverNote<'_>> {
   let query = (line, column, u32::MAX, u32::MAX);
-  let mut best: Option<(&(u32, u32, u32, u32), &Arc<String>)> = None;
+  let mut best: Option<HoverNote<'_>> = None;
   for (pos, markdown) in notes.range(..=query).rev() {
+    if let Some((best_pos, _)) = best
+      && (pos.0, pos.1) < (best_pos.0, best_pos.1)
+    {
+      break;
+    }
     if !note_contains(pos, line, column) {
       continue;
     }
-    match best {
-      Some((best_pos, _)) if (pos.0, pos.1) < (best_pos.0, best_pos.1) => break,
-      _ => best = Some((pos, markdown)),
-    }
+    best = Some((*pos, markdown));
   }
-  best.map(|(pos, markdown)| (*pos, markdown))
+  best
 }
 
 /// Canonicalize the deepest part of `path` that exists and append the rest,
