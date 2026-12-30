@@ -146,3 +146,32 @@ export default function* rootSaga() {}
 "#,
   );
 }
+
+#[test]
+fn extracts_each_exported_javascript_binding() {
+  common::assert_outline_signature_snapshot(
+    SupportLang::JavaScript,
+    JAVASCRIPT_RULES,
+    r#"
+export const MIN = 0, MAX = 100;
+export let start, end = MAX;
+export let cache;
+export const fixed = 1;
+export let current = MIN;
+export const get = () => { const inner = 1; return inner }, limit = 5;
+const local = 3;
+"#,
+    r#"
+- Constant item exported MIN | MIN = 0
+- Constant item exported MAX | MAX = 100
+- Variable item exported start | start
+- Variable item exported end | end = MAX
+- Variable item exported cache | export let cache;
+- Constant item exported fixed | export const fixed = 1;
+- Variable item exported current | export let current = MIN;
+- Constant item exported get | get = () => { const inner = 1; return inner }
+- Constant item exported limit | limit = 5
+- Constant item private local | local = 3
+"#,
+  );
+}
