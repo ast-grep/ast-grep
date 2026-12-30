@@ -241,7 +241,9 @@ rule:
         pattern: $NAME
     - not:
         inside:
-          kind: block
+          any:
+            - kind: block
+            - kind: object_creation_expression
           stopBy: end
 name: $NAME
 isPublic:
@@ -268,7 +270,9 @@ rule:
         pattern: $NAME
     - not:
         inside:
-          kind: block
+          any:
+            - kind: block
+            - kind: object_creation_expression
           stopBy: end
 name: $NAME
 isPublic:
@@ -295,7 +299,9 @@ rule:
         pattern: $NAME
     - not:
         inside:
-          kind: block
+          any:
+            - kind: block
+            - kind: object_creation_expression
           stopBy: end
 name: $NAME
 isPublic:
@@ -322,7 +328,9 @@ rule:
         pattern: $NAME
     - not:
         inside:
-          kind: block
+          any:
+            - kind: block
+            - kind: object_creation_expression
           stopBy: end
 name: $NAME
 isPublic:
@@ -349,7 +357,9 @@ rule:
         pattern: $NAME
     - not:
         inside:
-          kind: block
+          any:
+            - kind: block
+            - kind: object_creation_expression
           stopBy: end
 name: $NAME
 isPublic:

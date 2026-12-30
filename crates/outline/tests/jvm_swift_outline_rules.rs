@@ -338,6 +338,7 @@ public class Outer {
 }
 
 interface Api {
+  Object LOCK = new Object() { class Hidden {} };
   class Default {}
 }
 "#,
