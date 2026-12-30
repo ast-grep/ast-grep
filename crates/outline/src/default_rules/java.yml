@@ -239,12 +239,10 @@ rule:
     - has:
         field: name
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: interface_body
-          - kind: enum_body_declarations
-          - kind: annotation_type_body
+    - not:
+        inside:
+          kind: block
+          stopBy: end
 name: $NAME
 isPublic:
   any:
@@ -268,12 +266,10 @@ rule:
     - has:
         field: name
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: interface_body
-          - kind: enum_body_declarations
-          - kind: annotation_type_body
+    - not:
+        inside:
+          kind: block
+          stopBy: end
 name: $NAME
 isPublic:
   any:
@@ -297,12 +293,10 @@ rule:
     - has:
         field: name
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: interface_body
-          - kind: enum_body_declarations
-          - kind: annotation_type_body
+    - not:
+        inside:
+          kind: block
+          stopBy: end
 name: $NAME
 isPublic:
   any:
@@ -326,12 +320,10 @@ rule:
     - has:
         field: name
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: interface_body
-          - kind: enum_body_declarations
-          - kind: annotation_type_body
+    - not:
+        inside:
+          kind: block
+          stopBy: end
 name: $NAME
 isPublic:
   any:
@@ -355,12 +347,10 @@ rule:
     - has:
         field: name
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: interface_body
-          - kind: enum_body_declarations
-          - kind: annotation_type_body
+    - not:
+        inside:
+          kind: block
+          stopBy: end
 name: $NAME
 isPublic:
   any:

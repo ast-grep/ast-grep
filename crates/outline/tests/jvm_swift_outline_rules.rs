@@ -333,7 +333,7 @@ public class Outer {
   public interface Listener { void onEvent(); }
   public static class Builder { int size; Builder() {} Outer build() { return null; } }
   @interface Marker { int value(); }
-  static { class Local {} }
+  static { class Local { class Child {} } }
   void run() {}
 }
 
@@ -523,7 +523,7 @@ public class Outer {
   open class Builder { init() {} func build() {} }
   actor Worker { func work() {} }
   @available(*, deprecated, message: "not public") struct Hidden {}
-  var size: Int { struct Local {}; return 0 }
+  var size: Int { struct Local { struct Child {} }; return 0 }
   func run() {}
 }
 "#,

@@ -186,10 +186,10 @@ rule:
     - has:
         kind: type_identifier
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: enum_class_body
+    - not:
+        inside:
+          kind: statements
+          stopBy: end
 name: $NAME
 isPublic:
   has:
@@ -212,10 +212,10 @@ rule:
     - has:
         kind: type_identifier
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: enum_class_body
+    - not:
+        inside:
+          kind: statements
+          stopBy: end
 name: $NAME
 isPublic:
   has:
@@ -238,10 +238,10 @@ rule:
     - has:
         kind: type_identifier
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: enum_class_body
+    - not:
+        inside:
+          kind: statements
+          stopBy: end
 name: $NAME
 isPublic:
   has:
@@ -264,10 +264,10 @@ rule:
     - has:
         kind: type_identifier
         pattern: $NAME
-    - inside:
-        any:
-          - kind: class_body
-          - kind: enum_class_body
+    - not:
+        inside:
+          kind: statements
+          stopBy: end
 name: $NAME
 isPublic:
   has:
