@@ -109,7 +109,7 @@ int helper(int value) { return value; }
 }
 
 #[test]
-fn c_rules_name_anonymous_types_by_their_typedef() {
+fn c_rules_prefer_typedef_names_over_tags() {
   const RULES: &str = include_str!("../src/default_rules/c.yml");
   common::assert_outline_snapshot(
     SupportLang::C,
@@ -120,6 +120,10 @@ typedef struct { int *data; } *Handle;
 typedef union { int i; float f; } Number;
 typedef enum { Red, Green } Color;
 typedef struct Node { struct Node *next; } NodeAlias;
+typedef union Payload { int code; } Value;
+typedef enum State { Ready } Status;
+typedef struct Opaque *OpaqueHandle;
+struct Standalone { int id; };
 typedef unsigned int uint;
 "#,
     r#"
@@ -134,8 +138,15 @@ typedef unsigned int uint;
 - Enum item exported Color
   - EnumMember public Red
   - EnumMember public Green
-- Struct item exported Node
+- Struct item exported NodeAlias
   - Field public next
+- Struct item exported Value
+  - Field public code
+- Enum item exported Status
+  - EnumMember public Ready
+- Struct item exported OpaqueHandle
+- Struct item exported Standalone
+  - Field public id
 "#,
   );
 }

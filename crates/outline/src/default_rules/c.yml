@@ -81,10 +81,6 @@ rule:
         any:
           - kind: struct_specifier
           - kind: union_specifier
-        not:
-          has:
-            field: name
-            kind: type_identifier
     - has:
         field: declarator
         any:
@@ -102,10 +98,6 @@ rule:
     - has:
         field: type
         kind: enum_specifier
-        not:
-          has:
-            field: name
-            kind: type_identifier
     - has:
         field: declarator
         any:
