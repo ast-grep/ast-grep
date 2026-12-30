@@ -131,7 +131,13 @@ symbolType: variable
 rule:
   any:
     - pattern: 'export let $NAME = $VALUE;'
-    - pattern: 'export let $NAME;'
+    - all:
+        - pattern: 'export let $NAME'
+        - has:
+            field: declaration
+            not:
+              has:
+                regex: '^,$'
     - kind: variable_declarator
       has:
         field: name

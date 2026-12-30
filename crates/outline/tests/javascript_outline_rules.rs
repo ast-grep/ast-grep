@@ -156,6 +156,7 @@ fn extracts_each_exported_javascript_binding() {
 export const MIN = 0, MAX = 100;
 export let start, end = MAX;
 export let cache;
+export let bareCache
 export const fixed = 1;
 export let current = MIN;
 export const get = () => { const inner = 1; return inner }, limit = 5;
@@ -167,6 +168,7 @@ const local = 3;
 - Variable item exported start | start
 - Variable item exported end | end = MAX
 - Variable item exported cache | export let cache;
+- Variable item exported bareCache | export let bareCache
 - Constant item exported fixed | export const fixed = 1;
 - Variable item exported current | export let current = MIN;
 - Constant item exported get | get = () => { const inner = 1; return inner }
