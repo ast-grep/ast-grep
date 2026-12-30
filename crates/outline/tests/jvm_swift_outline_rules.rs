@@ -255,6 +255,30 @@ class Client {}
 }
 
 #[test]
+fn java_lists_each_field_in_a_declaration() {
+  const RULES: &str = include_str!("../src/default_rules/java.yml");
+  common::assert_outline_signature_snapshot(
+    SupportLang::Java,
+    RULES,
+    r#"
+class Wishlist {
+  public int love, cars = 2;
+  private int money, sleep;
+  int happiness = compute(love, money);
+}
+"#,
+    r#"
+- Class item private Wishlist | class Wishlist {
+  - Field public love | love
+  - Field public cars | cars = 2
+  - Field private money | money
+  - Field private sleep | sleep
+  - Field private happiness | int happiness = compute(love, money);
+"#,
+  );
+}
+
+#[test]
 fn java_member_visibility_is_reported_for_every_member() {
   const RULES: &str = include_str!("../src/default_rules/java.yml");
   common::assert_outline_snapshot(
