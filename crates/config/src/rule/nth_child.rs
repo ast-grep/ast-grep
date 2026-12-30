@@ -234,35 +234,32 @@ impl NthChild {
 
   fn find_index<'t, D: Doc>(&self, node: &Node<'t, D>, env: &MetaVarEnv<'t, D>) -> Option<usize> {
     let parent = node.parent()?;
-    //  only consider named children
-    let mut children: Vec<_> = if let Some(rule) = &self.of_rule {
-      // if of_rule is present, only consider children that match the rule.
-      // Probe each sibling against a throwaway clone of the env so a binding
-      // from one sibling cannot leak into the next: otherwise a metavar-bearing
-      // ofRule (e.g. `pattern: $S`) binds the first matching sibling and then
-      // rejects every later sibling via metavar consistency, so the sibling
-      // list is undercounted and the position match silently fails.
-      parent
-        .children()
-        .filter(|n| n.is_named())
-        // A relational ofRule can return a different node. Count the candidate itself.
-        .filter(|child| {
-          let mut probe = Cow::Borrowed(env);
-          rule
-            .match_node_with_env(child.clone(), &mut probe)
-            .is_some()
-        })
-        .collect()
+    let mut children = parent.named_children().filter(|child| {
+      let Some(rule) = &self.of_rule else {
+        return true;
+      };
+      // Keep sibling bindings isolated. A relational rule can match a different
+      // node, but we count the child itself.
+      let mut probe = Cow::Borrowed(env);
+      rule
+        .match_node_with_env(child.clone(), &mut probe)
+        .is_some()
+    });
+    let is_target = |child: Node<'t, D>| child.node_id() == node.node_id();
+    // For a fixed position, no child beyond that position can match.
+    let limit = if self.position.step_size == 0 {
+      self.position.offset.max(0) as usize
     } else {
-      parent.children().filter(|n| n.is_named()).collect()
+      usize::MAX
     };
-    // count the index from the end if reverse is true
     if self.reverse {
-      children.reverse()
+      // The reverse index counts matching siblings after the target.
+      children.position(is_target)?;
+      let index = children.take(limit).count();
+      (index < limit).then_some(index)
+    } else {
+      children.take(limit).position(is_target)
     }
-    children
-      .iter()
-      .position(|child| child.node_id() == node.node_id())
   }
   pub fn defined_vars(&self) -> HashSet<&str> {
     if let Some(rule) = &self.of_rule {
@@ -368,6 +365,31 @@ mod test {
   fn test_find_index_reverse() {
     let i = find_index(None, true);
     assert_eq!(i, Some(2));
+  }
+
+  #[test]
+  fn test_fixed_position_limits_filtered_children() {
+    let rule = NthChild {
+      position: parse("2"),
+      of_rule: Some(Box::new(deser("kind: number"))),
+      reverse: false,
+    };
+    let env = MetaVarEnv::new();
+    let grep = TS::Tsx.ast_grep("[1, 'skip', 2, 3]");
+    let root = grep.root();
+    let first = root.find("1").unwrap();
+    let second = root.find("2").unwrap();
+    let later = root.find("3").unwrap();
+    assert_eq!(rule.find_index(&second, &env), Some(1));
+    assert_eq!(rule.find_index(&later, &env), None);
+
+    let reverse = NthChild {
+      reverse: true,
+      ..rule
+    };
+    assert_eq!(reverse.find_index(&first, &env), None);
+    assert_eq!(reverse.find_index(&later, &env), Some(0));
+    assert_eq!(reverse.find_index(&second, &env), Some(1));
   }
 
   #[test]
