@@ -131,6 +131,10 @@ rule:
         any:
           - kind: class_body
           - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -155,6 +159,10 @@ rule:
         any:
           - kind: class_body
           - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -177,6 +185,10 @@ rule:
         any:
           - kind: class_body
           - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -204,6 +216,10 @@ rule:
         any:
           - kind: class_body
           - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -223,6 +239,10 @@ rule:
         any:
           - kind: class_body
           - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: companion object
 signature: companion object
 isPublic:
@@ -243,6 +263,10 @@ rule:
         any:
           - kind: class_body
           - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: constructor
 isPublic:
   not:
@@ -267,7 +291,10 @@ rule:
           - kind: enum_class_body
         not:
           inside:
-            kind: enum_entry
+            any:
+              - kind: enum_entry
+              - kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -294,7 +321,10 @@ rule:
           - kind: enum_class_body
         not:
           inside:
-            kind: enum_entry
+            any:
+              - kind: enum_entry
+              - kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:

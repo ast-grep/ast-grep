@@ -119,6 +119,15 @@ enum class Op(val symbol: String) {
   },
   MINUS("-");
 
+  init {
+    class Local(val size: Int) {
+      constructor() : this(0)
+      val localValue = 1
+      fun localFun() {}
+      class LocalNested
+    }
+  }
+
   constructor(code: Int) : this(code.toString())
   val label: String = symbol
   open fun apply(a: Int, b: Int): Int = a - b
