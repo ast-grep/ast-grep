@@ -302,6 +302,9 @@ impl PathWorker for ScanWithConfig {
         if matches!(rule.severity, Severity::Error) {
           error_count = error_count.saturating_add(match_count);
         }
+        if self.arg.output.files_with_matches && !ret.is_empty() {
+          continue;
+        }
         let processed = match_rule_on_file(path, matches, rule, file_content, processor)?;
         ret.push(processed);
       }
@@ -329,6 +332,7 @@ struct ScanStdin {
   // TODO: remove this
   error_count: AtomicUsize,
   max_diagnostics_shown: Option<usize>,
+  files_with_matches: bool,
 }
 impl ScanStdin {
   fn try_new(arg: ScanArg, project: Result<ProjectConfig>) -> Result<Self> {
@@ -348,6 +352,7 @@ impl ScanStdin {
       rules,
       error_count: AtomicUsize::new(0),
       max_diagnostics_shown: arg.max_results.map(usize::from),
+      files_with_matches: arg.output.files_with_matches,
     })
   }
 }
@@ -410,6 +415,9 @@ impl StdInWorker for ScanStdin {
       diagnostic_count += match_count;
       if matches!(rule.severity, Severity::Error) {
         error_count = error_count.saturating_add(match_count);
+      }
+      if self.files_with_matches && !ret.is_empty() {
+        continue;
       }
       let processed = match_rule_on_file(path, matches, rule, file_content, processor)?;
       ret.push(processed);
