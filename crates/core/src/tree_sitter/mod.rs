@@ -412,10 +412,25 @@ pub struct DisplayContext<'r> {
 impl<'r, L: LanguageExt> crate::Node<'r, StrDoc<L>> {
   #[doc(hidden)]
   pub fn display_context(&self, before: usize, after: usize) -> DisplayContext<'r> {
+    self.display_context_until(self.inner.end_byte(), before, after)
+  }
+
+  /// Same as `display_context`, but the matched content ends at byte offset `end`
+  /// instead of the node end, e.g. to exclude a pattern's unmatched trailing nodes.
+  #[doc(hidden)]
+  pub fn display_context_until(
+    &self,
+    end: usize,
+    before: usize,
+    after: usize,
+  ) -> DisplayContext<'r> {
     let source = self.root.doc.get_source().as_str();
     let bytes = source.as_bytes();
     let start = self.inner.start_byte();
-    let end = self.inner.end_byte();
+    debug_assert!(start <= end && end <= self.inner.end_byte());
+    // tree-sitter will append line ending to source so end can be out of bound
+    let end = end.min(bytes.len());
+    debug_assert!(source.is_char_boundary(end));
     let (mut leading, mut trailing) = (start, end);
     let mut lines_before = before + 1;
     while leading > 0 {
@@ -428,8 +443,6 @@ impl<'r, L: LanguageExt> crate::Node<'r, StrDoc<L>> {
       leading -= 1;
     }
     let mut lines_after = after + 1;
-    // tree-sitter will append line ending to source so trailing can be out of bound
-    trailing = trailing.min(bytes.len());
     while trailing < bytes.len() {
       if bytes[trailing] == b'\n' {
         lines_after -= 1;
@@ -456,7 +469,7 @@ impl<'r, L: LanguageExt> crate::Node<'r, StrDoc<L>> {
       before + 1 - lines_before
     };
     DisplayContext {
-      matched: self.text(),
+      matched: Cow::Borrowed(&source[start..end]),
       leading: &source[leading..start],
       trailing: &source[end..trailing],
       start_line: self.start_pos().line() - offset,

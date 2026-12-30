@@ -494,6 +494,44 @@ fn test_trace_default_project() -> Result<()> {
 }
 
 #[test]
+fn test_print_pattern_match_end() -> Result<()> {
+  let src = "struct A: B {\n  // body\n};\n";
+  let dir = create_test_files([("a.cpp", src)])?;
+  let expected = "a.cpp:1:struct A: B {\n";
+  let pattern = "struct $A: $B";
+  for args in [vec!["-p", pattern], vec!["-p", pattern, "-l", "cpp"]] {
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(args)
+      .args(["--heading", "never"])
+      .assert()
+      .success()
+      .stdout(expected);
+  }
+  Command::new(cargo_bin!())
+    .args(["-p", pattern, "-l", "cpp", "--stdin", "--heading", "never"])
+    .write_stdin(src)
+    .assert()
+    .success()
+    .stdout("STDIN:1:struct A: B {\n");
+  Ok(())
+}
+
+#[test]
+fn test_rewrite_pattern_match_end() -> Result<()> {
+  // rewrite replaces only the content the pattern matched, like highlighting
+  let dir = create_test_files([("a.cpp", "struct A: B {\n  // body\n};\n")])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["-p", "struct $A: $B", "-r", "struct $A: X", "-U"])
+    .assert()
+    .success();
+  let written = std::fs::read_to_string(dir.path().join("a.cpp"))?;
+  assert_eq!(written, "struct A: X {\n  // body\n};\n");
+  Ok(())
+}
+
+#[test]
 fn test_trace_project() -> Result<()> {
   let dir = create_test_files([("not.yml", "ruleDirs: []")])?;
   Command::new(cargo_bin!())

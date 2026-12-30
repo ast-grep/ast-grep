@@ -342,6 +342,14 @@ impl Matcher for Rule {
       Matches(rule) => rule.potential_kinds(),
     }
   }
+
+  /// Only a pattern can match part of a node, other rules match whole nodes.
+  fn get_match_len<D: Doc>(&self, node: Node<'_, D>) -> Option<usize> {
+    match self {
+      Rule::Pattern(pattern) => pattern.get_match_len(node),
+      _ => None,
+    }
+  }
 }
 
 /// Rule matches nothing by default.

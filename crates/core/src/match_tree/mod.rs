@@ -24,18 +24,23 @@ trait Aggregator<'t, D: Doc>: Clone {
     nodes: Vec<Node<'t, D>>,
     skipped_anonymous: usize,
   ) -> Option<()>;
+  /// Called when a goal node and a candidate node are both skipped as trivial
+  /// under a lenient strictness. The candidate node is still consumed by the pattern.
+  fn skip_both(&mut self, _node: &Node<'t, D>) {}
 }
 
+/// The end offset of the last candidate node consumed by the pattern.
+/// None if no candidate node is consumed.
 #[derive(Clone)]
-struct ComputeEnd(usize);
+struct ComputeEnd(Option<usize>);
 
 impl<'t, D: Doc> Aggregator<'t, D> for ComputeEnd {
   fn match_terminal(&mut self, node: &Node<'t, D>) -> Option<()> {
-    self.0 = node.range().end;
+    self.0 = Some(node.range().end);
     Some(())
   }
   fn match_meta_var(&mut self, _: &MetaVariable, node: &Node<'t, D>) -> Option<()> {
-    self.0 = node.range().end;
+    self.0 = Some(node.range().end);
     Some(())
   }
   fn match_ellipsis(
@@ -44,16 +49,21 @@ impl<'t, D: Doc> Aggregator<'t, D> for ComputeEnd {
     nodes: Vec<Node<'t, D>>,
     _skipped: usize,
   ) -> Option<()> {
-    let n = nodes.last()?;
-    self.0 = n.range().end;
+    // an ellipsis matching zero nodes does not move the end
+    if let Some(n) = nodes.last() {
+      self.0 = Some(n.range().end);
+    }
     Some(())
+  }
+  fn skip_both(&mut self, node: &Node<'t, D>) {
+    self.0 = Some(node.range().end);
   }
 }
 
 pub fn match_end_non_recursive(goal: &Pattern, candidate: Node<impl Doc>) -> Option<usize> {
-  let mut end = ComputeEnd(0);
+  let mut end = ComputeEnd(None);
   match match_root_node_impl(&goal.node, &candidate, &mut end, &goal.strictness) {
-    MatchOneNode::MatchedBoth => Some(end.0),
+    MatchOneNode::MatchedBoth => end.0,
     _ => None,
   }
 }
@@ -372,6 +382,52 @@ mod test {
     assert_eq!(end.expect("should work"), 10);
     let end = test_end("return f($A)", "return f(1,) /* trivia */");
     assert_eq!(end.expect("should work"), 12);
+  }
+
+  fn test_end_with(s1: &str, s2: &str, strictness: MatchStrictness) -> Option<usize> {
+    let goal = Pattern::new(s1, Tsx).with_strictness(strictness);
+    let cand = Root::str(s2, Tsx);
+    let cand = cand.root();
+    find_end_recursive(&goal, cand.clone())
+  }
+
+  #[test]
+  fn test_match_end_skip_both() {
+    use MatchStrictness as M;
+    for (name, strictness) in [
+      ("ast", M::Ast),
+      ("relaxed", M::Relaxed),
+      ("sig", M::Signature),
+    ] {
+      // both quotes are skipped, the end must still cover the closing quote
+      let end = test_end_with("\"\"", "let x = '';", strictness.clone());
+      assert_eq!(end, Some(10), "{name}");
+      let src = "import A from \"lib\"";
+      let end = test_end_with("import $A from 'lib'", src, strictness);
+      assert_eq!(end, Some(src.len()), "{name}");
+    }
+    // `,` is paired with `)` so the closing paren is in the match
+    let src = "print(\n  123\n)";
+    let end = test_end_with("print($A,)", src, M::Ast);
+    assert_eq!(end, Some(src.len()));
+  }
+
+  #[test]
+  fn test_match_end_empty_ellipsis() {
+    let src = "foo(bar) /* comment */;";
+    let end = test_end("foo($$$A, bar)", src);
+    assert_eq!(end, Some("foo(bar)".len()));
+  }
+
+  #[test]
+  fn test_match_len_within_node() {
+    use crate::Matcher;
+    let src = "let x = '';";
+    let goal = Pattern::new("\"\"", Tsx).with_strictness(MatchStrictness::Ast);
+    let cand = Root::str(src, Tsx);
+    let node = cand.root().find(&goal).expect("should match");
+    let len = goal.get_match_len(node.get_node().clone());
+    assert_eq!(len, Some(2));
   }
 
   // see https://github.com/ast-grep/ast-grep/issues/411

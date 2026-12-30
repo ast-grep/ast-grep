@@ -2,6 +2,7 @@
 
 use super::*;
 use ast_grep_config::{Fixer, GlobalRules, from_yaml_string};
+use ast_grep_core::Pattern;
 use ast_grep_language::{LanguageExt, SupportLang};
 use codespan_reporting::term::termcolor::Buffer;
 
@@ -384,4 +385,119 @@ fn test_before_after() {
       }
     }
   }
+}
+
+fn print_by_pattern(printer: &mut ColoredPrinter<Buffer>, src: &str, pattern: &str, lang: SgLang) {
+  print_by(printer, src, &Pattern::new(pattern, lang), lang);
+}
+
+fn print_by(printer: &mut ColoredPrinter<Buffer>, src: &str, pattern: &Pattern, lang: SgLang) {
+  let grep = lang.ast_grep(src);
+  let matches = grep.root().find_all(pattern).collect();
+  let buffer = printer
+    .get_processor()
+    .print_matches_by(matches, "test.cpp".as_ref(), pattern)
+    .unwrap();
+  printer.process(buffer).unwrap();
+}
+
+#[test]
+fn test_print_matches_by_pattern_end() {
+  let lang = SgLang::from(SupportLang::Cpp);
+  let src = "struct A: B {\n  // body\n};\nint x;\n";
+  // the struct body is not in the pattern so it is not displayed
+  let mut printer = make_test_printer().heading(Heading::Never);
+  print_by_pattern(&mut printer, src, "struct $A: $B", lang);
+  assert_eq!(get_text(&printer), "test.cpp:1:struct A: B {\n");
+  let mut printer = make_test_printer().heading(Heading::Always);
+  print_by_pattern(&mut printer, src, "struct $A: $B", lang);
+  assert_eq!(get_text(&printer), "test.cpp\n1│struct A: B {\n\n");
+  // print_matches still displays the whole node
+  let grep = lang.ast_grep(src);
+  let matches = grep.root().find_all("struct $A: $B").collect();
+  let mut printer = make_test_printer().heading(Heading::Never);
+  let buffer = printer
+    .get_processor()
+    .print_matches(matches, "test.cpp".as_ref())
+    .unwrap();
+  printer.process(buffer).unwrap();
+  let expected = "test.cpp:1:struct A: B {\ntest.cpp:2:  // body\ntest.cpp:3:};\n";
+  assert_eq!(get_text(&printer), expected);
+}
+
+#[test]
+fn test_print_matches_by_multiline_trimmed_context() {
+  let lang = SgLang::from(SupportLang::Cpp);
+  // the first match ends on line 2, so it must not merge with the match on line 6
+  let src = "struct A\n  : B {\n  // body\n};\n\nstruct C: D {};";
+  let mut printer = make_test_printer().heading(Heading::Never).context((1, 1));
+  print_by_pattern(&mut printer, src, "struct $A: $B", lang);
+  let expected = "\
+test.cpp:1:struct A
+test.cpp:2:  : B {
+test.cpp:3:  // body
+--
+test.cpp:5:
+test.cpp:6:struct C: D {};
+";
+  assert_eq!(get_text(&printer), expected);
+}
+
+#[test]
+fn test_print_matches_by_nested_same_line() {
+  let lang = SgLang::from(SupportLang::Cpp);
+  let mut printer = ColoredPrinter::new(Buffer::ansi()).color(ColorChoice::Always);
+  let src = "struct A: B { struct C: D {}; };";
+  print_by_pattern(&mut printer, src, "struct $A: $B", lang);
+  let outer = printer.styles.matched.paint("struct A: B");
+  let inner = printer.styles.matched.paint("struct C: D");
+  let expected = format!("{outer} {{ {inner} {{}}; }};");
+  let text = get_text(&printer);
+  assert!(text.contains(&expected), "{text:?}");
+}
+
+#[test]
+fn test_print_matches_by_lenient_strictness() {
+  use ast_grep_core::MatchStrictness as M;
+  let lang = SgLang::from(SupportLang::Tsx);
+  for strictness in [M::Ast, M::Relaxed, M::Signature] {
+    // both quotes are skipped as trivial nodes but still highlighted
+    let mut printer = ColoredPrinter::new(Buffer::ansi()).color(ColorChoice::Always);
+    let pattern = Pattern::new("\"\"", lang).with_strictness(strictness);
+    print_by(&mut printer, "let x = '';", &pattern, lang);
+    let matched = printer.styles.matched.paint("''");
+    let expected = format!("let x = {matched};");
+    let text = get_text(&printer);
+    assert!(text.contains(&expected), "{text:?}");
+  }
+  // `,` is paired with `)`, so the closing line is still printed
+  let mut printer = make_test_printer().heading(Heading::Never);
+  let pattern = Pattern::new("print($A,)", lang).with_strictness(M::Ast);
+  print_by(&mut printer, "print(\n  123\n)", &pattern, lang);
+  let expected = "test.cpp:1:print(\ntest.cpp:2:  123\ntest.cpp:3:)\n";
+  assert_eq!(get_text(&printer), expected);
+}
+
+#[test]
+fn test_print_matches_by_pattern_highlight() {
+  let lang = SgLang::from(SupportLang::Tsx);
+  let mut printer = ColoredPrinter::new(Buffer::ansi()).color(ColorChoice::Always);
+  let src = "let a = 123 /* comment */;";
+  print_by_pattern(&mut printer, src, "let a = 123", lang);
+  let matched = printer.styles.matched.paint("let a = 123");
+  // the comment and the semicolon are not highlighted
+  let expected = format!("{matched} /* comment */;");
+  let text = get_text(&printer);
+  assert!(text.contains(&expected), "{text:?}");
+}
+
+#[test]
+fn test_print_matches_by_nested_in_trimmed_body() {
+  let lang = SgLang::from(SupportLang::Cpp);
+  // the inner match is in the outer body, which is after the outer match end
+  let src = "struct A: B {\n  struct C: D {};\n};";
+  let mut printer = make_test_printer().heading(Heading::Never);
+  print_by_pattern(&mut printer, src, "struct $A: $B", lang);
+  let expected = "test.cpp:1:struct A: B {\ntest.cpp:2:  struct C: D {};\n";
+  assert_eq!(get_text(&printer), expected);
 }

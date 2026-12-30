@@ -225,6 +225,8 @@ fn match_single_node_while_skip_trivial<'p, 't: 'p, D: Doc>(
         }
       }
       MatchOneNode::SkipBoth => {
+        // the skipped candidate is still part of the match, e.g. `'` for `"`
+        agg.skip_both(cand);
         cand_children.next();
         goal_children.next();
         if goal_children.peek().is_none() {

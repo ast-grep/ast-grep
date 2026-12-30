@@ -421,7 +421,7 @@ impl StdInWorker for RunWithSpecificLang {
       let diffs = matches.map(|m| Diff::generate(m, &self.rule, rewrite));
       processor.print_diffs(diffs.collect(), path)?
     } else {
-      processor.print_matches(matches.collect(), path)?
+      processor.print_matches_by(matches.collect(), path, &self.rule)?
     };
     Ok(vec![processed])
   }
@@ -448,7 +448,9 @@ fn match_one_file<'a, T, P: PrintProcessor<T>>(
     diffs.extend(matches.map(|m| Diff::generate(m, matcher, rewrite)));
     return Ok(None);
   }
-  processor.print_matches(matches.collect(), path).map(Some)
+  processor
+    .print_matches_by(matches.collect(), path, matcher)
+    .map(Some)
 }
 
 /// Injected languages edit the same file, so their diffs must be applied together.

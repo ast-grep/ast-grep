@@ -468,6 +468,26 @@ if (a) {
   }
 
   #[test]
+  fn test_display_context_until() {
+    let root = Tsx.ast_grep(MULTI_LINE);
+    let node = root
+      .root()
+      .find("if (a) { $$$ } else { $$$ }")
+      .expect("should match");
+    // end the displayed match right after `if (a) {`
+    let end = node.range().start + "if (a) {".len();
+    let display = node.display_context_until(end, 0, 0);
+    assert_eq!(display.matched, "if (a) {");
+    assert_eq!(display.leading, "");
+    assert_eq!(display.trailing, "");
+    let display = node.display_context_until(end, 0, 1);
+    assert_eq!(display.trailing, "\n  test(1)");
+    let display = node.display_context_until(end - 1, 0, 0);
+    assert_eq!(display.matched, "if (a) ");
+    assert_eq!(display.trailing, "{");
+  }
+
+  #[test]
   fn test_multi_line_context() {
     let cases = [
       ["i()", "i()", "", ""],
