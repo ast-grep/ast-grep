@@ -147,7 +147,7 @@ impl NthChildSimple {
 
 /// `nthChild` accepts either a number, a string or an object.
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(untagged, rename_all = "camelCase")]
+#[serde(untagged, rename_all = "camelCase", deny_unknown_fields)]
 pub enum SerializableNthChild {
   /// Simple syntax
   Simple(NthChildSimple),
@@ -597,6 +597,18 @@ has:
     assert_eq!(root.find(rule).expect("should find").text(), "1");
     let rule = deser(r"nthChild: { position: 2n + 2, ofRule: {regex: '2|3'} }");
     assert_eq!(root.find(rule).expect("should find").text(), "3");
+  }
+
+  #[test]
+  fn test_object_form_rejects_unknown_keys() {
+    let valid = "nthChild: { position: 1, reverse: true, ofRule: { kind: number } }";
+    assert!(from_str::<SerializableRule>(valid).is_ok());
+    for src in [
+      "nthChild: { position: 1, ofrule: { kind: number } }",
+      "nthChild: { position: 1, reversed: true }",
+    ] {
+      assert!(from_str::<SerializableRule>(src).is_err(), "{src}");
+    }
   }
 
   #[test]

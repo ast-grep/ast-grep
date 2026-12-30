@@ -44,6 +44,8 @@ export interface Position {
   line: number
   /** 0-indexed column number. */
   column: number
+  /** Offset from SgNode.range(). Matching uses only line and column. */
+  index?: number
 }
 
 export interface Range {

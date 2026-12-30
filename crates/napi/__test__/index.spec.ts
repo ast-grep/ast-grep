@@ -374,6 +374,11 @@ function countedPromise<F extends (t: any, cb: any) => Promise<number>>(
   }
 }
 
+test('reuse a node range as a rule', t => {
+  const node = parse('let a = 1;').root()
+  t.true(node.matches({ rule: { range: node.range() } }))
+})
+
 test('find node by range', t => {
   const sg = parse(
     'const message = `This is a multiline message with unicode characters\nÜbergang\nدرود\n🙌\n`;',

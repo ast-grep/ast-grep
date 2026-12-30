@@ -517,6 +517,7 @@
               "default": false
             }
           },
+          "additionalProperties": false,
           "required": [
             "position"
           ]
@@ -551,6 +552,7 @@
           "$ref": "#/$defs/SerializablePosition"
         }
       },
+      "additionalProperties": false,
       "required": [
         "start",
         "end"
@@ -574,8 +576,18 @@
           ],
           "format": "uint",
           "minimum": 0
+        },
+        "index": {
+          "description": "Optional offset returned by SgNode.range(). Matching uses only line and column.",
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint",
+          "minimum": 0
         }
       },
+      "additionalProperties": false,
       "required": [
         "line"
       ]
@@ -1181,6 +1193,7 @@
           ]
         }
       },
+      "additionalProperties": false,
       "required": [
         "template"
       ]
@@ -1329,6 +1342,7 @@
               "default": false
             }
           },
+          "additionalProperties": false,
           "required": [
             "glob"
           ]

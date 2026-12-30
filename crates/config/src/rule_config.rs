@@ -182,7 +182,7 @@ impl DenyUnknownKeys {
 }
 
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
-#[serde(untagged)]
+#[serde(untagged, deny_unknown_fields)]
 pub enum RuleFileGlob {
   /// A glob pattern string
   Glob(String),
@@ -1069,6 +1069,12 @@ files:
     assert_eq!(files.len(), 2);
     assert!(matches!(files[0], RuleFileGlob::Glob(_)));
     assert!(matches!(files[1], RuleFileGlob::Glob(_)));
+  }
+
+  #[test]
+  fn test_file_glob_rejects_unknown_keys() {
+    assert!(from_str::<RuleFileGlob>("{glob: '*.ts', caseInsensitive: true}").is_ok());
+    assert!(from_str::<RuleFileGlob>("{glob: '*.ts', caseinsensitive: true}").is_err());
   }
 
   #[test]

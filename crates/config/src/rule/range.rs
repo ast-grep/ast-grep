@@ -4,15 +4,20 @@ use serde::{Deserialize, Serialize};
 
 /// Represents a zero-based character-wise position in a document
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SerializablePosition {
   /// 0-based line number in the source code
   pub line: usize,
   /// 0-based column number in the source code
   pub column: Option<usize>,
+  /// Optional offset returned by SgNode.range(). Matching uses only line and column.
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub index: Option<usize>,
 }
 
 /// Represents a position in source code using 0-based line and column numbers
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct SerializableRange {
   /// start position in the source code
   pub start: SerializablePosition,
@@ -113,18 +118,32 @@ mod test {
       SerializablePosition {
         line: 0,
         column: Some(10),
+        index: None,
       },
       SerializablePosition {
         line: 0,
         column: Some(5),
+        index: None,
       },
     );
     assert!(range.is_err());
   }
 
   #[test]
+  fn test_range_rejects_unknown_keys() {
+    use crate::from_str;
+    assert!(from_str::<SerializableRange>("{start: {line: 0, column: 1}, end: {line: 0}}").is_ok());
+    assert!(from_str::<SerializableRange>("{start: {line: 0}, end: {line: 0}, extra: 1}").is_err());
+    assert!(from_str::<SerializableRange>("{start: {line: 0, col: 1}, end: {line: 0}}").is_err());
+  }
+
+  #[test]
   fn test_try_new_with_optional_columns() {
-    let pos = |line, column| SerializablePosition { line, column };
+    let pos = |line, column| SerializablePosition {
+      line,
+      column,
+      index: None,
+    };
     // a missing column is not checked, so it cannot make the range invalid
     assert!(RangeMatcher::try_new(pos(0, Some(10)), pos(0, None)).is_ok());
     assert!(RangeMatcher::try_new(pos(0, None), pos(0, Some(5))).is_ok());
@@ -143,10 +162,12 @@ mod test {
       SerializablePosition {
         line: 0,
         column: Some(10),
+        index: None,
       },
       SerializablePosition {
         line: 0,
         column: Some(17),
+        index: None,
       },
     );
     assert!(pattern.find_node(cand).is_some());
@@ -160,10 +181,12 @@ mod test {
       SerializablePosition {
         line: 0,
         column: Some(10),
+        index: None,
       },
       SerializablePosition {
         line: 0,
         column: Some(15),
+        index: None,
       },
     );
     assert!(pattern.find_node(cand).is_none(),);
@@ -178,10 +201,12 @@ mod test {
       SerializablePosition {
         line: 1,
         column: Some(1),
+        index: None,
       },
       SerializablePosition {
         line: 5,
         column: Some(2),
+        index: None,
       },
     );
     assert!(pattern.find_node(cand).is_some());
@@ -195,10 +220,12 @@ mod test {
       SerializablePosition {
         line: 0,
         column: Some(8),
+        index: None,
       },
       SerializablePosition {
         line: 0,
         column: Some(11),
+        index: None,
       },
     );
     let node = pattern.find_node(cand);
@@ -214,10 +241,12 @@ mod test {
       SerializablePosition {
         line: 0,
         column: None,
+        index: None,
       },
       SerializablePosition {
         line: 0,
         column: Some(17),
+        index: None,
       },
     );
     // Should match because start column is not checked
@@ -232,10 +261,12 @@ mod test {
       SerializablePosition {
         line: 0,
         column: Some(10),
+        index: None,
       },
       SerializablePosition {
         line: 0,
         column: None,
+        index: None,
       },
     );
     // Should match because end column is not checked
@@ -245,10 +276,12 @@ mod test {
       SerializablePosition {
         line: 0,
         column: None,
+        index: None,
       },
       SerializablePosition {
         line: 0,
         column: None,
+        index: None,
       },
     );
     // Should match only by line numbers
@@ -264,10 +297,12 @@ mod test {
       SerializablePosition {
         line: 1,
         column: None,
+        index: None,
       },
       SerializablePosition {
         line: 5,
         column: None,
+        index: None,
       },
     );
     // Should match by line numbers only
@@ -281,10 +316,12 @@ mod test {
       SerializablePosition {
         line: 5,
         column: None,
+        index: None,
       },
       SerializablePosition {
         line: 3,
         column: None,
+        index: None,
       },
     );
     assert!(range.is_err());
