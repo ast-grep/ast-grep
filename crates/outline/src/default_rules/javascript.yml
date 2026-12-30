@@ -132,12 +132,26 @@ rule:
   any:
     - pattern: 'export let $NAME = $VALUE;'
     - all:
-        - pattern: 'export let $NAME'
+        - pattern: 'export let $NAME = $VALUE'
         - has:
             field: declaration
             not:
               has:
                 regex: '^,$'
+    - all:
+        - pattern: 'export let $NAME'
+        - has:
+            field: declaration
+            all:
+              - not:
+                  has:
+                    regex: '^,$'
+              - not:
+                  has:
+                    kind: variable_declarator
+                    has:
+                      field: value
+                      regex: '.'
     - kind: variable_declarator
       has:
         field: name

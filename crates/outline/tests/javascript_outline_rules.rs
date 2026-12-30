@@ -159,6 +159,7 @@ export let cache;
 export let bareCache
 export const fixed = 1;
 export let current = MIN;
+export let bareCurrent = MIN
 export const get = () => { const inner = 1; return inner }, limit = 5;
 const local = 3;
 "#,
@@ -171,6 +172,7 @@ const local = 3;
 - Variable item exported bareCache | export let bareCache
 - Constant item exported fixed | export const fixed = 1;
 - Variable item exported current | export let current = MIN;
+- Variable item exported bareCurrent | export let bareCurrent = MIN
 - Constant item exported get | get = () => { const inner = 1; return inner }
 - Constant item exported limit | limit = 5
 - Constant item private local | local = 3
