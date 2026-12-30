@@ -11,6 +11,26 @@ fn capitalize(string: &str) -> String {
   }
 }
 
+/// Capitalize a single word for camel/Pascal case joining.
+///
+/// An all-caps word (e.g. from `SCREAMING_SNAKE_CASE`) is normalized to
+/// `Foo` instead of being left as `FOO`; mixed-case words keep their
+/// remaining characters as-is.
+fn capitalize_word(string: &str) -> String {
+  let mut chars = string.chars();
+  match chars.next() {
+    Some(first) => {
+      let rest: String = if string.chars().any(|c| c.is_lowercase()) {
+        chars.collect()
+      } else {
+        chars.flat_map(|c| c.to_lowercase()).collect()
+      };
+      first.to_uppercase().collect::<String>() + &rest
+    }
+    None => string.to_string(),
+  }
+}
+
 /// An enumeration representing different cases for strings.
 #[derive(Serialize, Deserialize, Clone, Copy, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -35,7 +55,7 @@ impl StringCase {
       CamelCase => join_camel_case(split(s, seps)),
       SnakeCase => join(split(s, seps), '_'),
       KebabCase => join(split(s, seps), '-'),
-      PascalCase => split(s, seps).map(capitalize).collect(),
+      PascalCase => split(s, seps).map(capitalize_word).collect(),
     }
   }
 }
@@ -216,7 +236,7 @@ where
     if i == 0 {
       result.push_str(&word.to_lowercase());
     } else {
-      result.push_str(&capitalize(word));
+      result.push_str(&capitalize_word(word));
     }
   }
   result
@@ -311,5 +331,10 @@ mod test {
     assert_format(KebabCase, CAMEL, "camels-live-in-the-desert");
     assert_format(PascalCase, KEBAB, "KebabIsADeliciousFood");
     assert_format(PascalCase, SNAKE, "SnakesLiveInForests");
+    // SCREAMING_SNAKE_CASE words are all-caps; camel/Pascal must
+    // normalize them instead of leaving the trailing capitals.
+    assert_format(PascalCase, "FOO_BAR_BAZ", "FooBarBaz");
+    assert_format(CamelCase, "FOO_BAR_BAZ", "fooBarBaz");
+    assert_format(CamelCase, "MAX_RETRY_COUNT", "maxRetryCount");
   }
 }
