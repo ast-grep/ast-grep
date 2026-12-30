@@ -40,9 +40,6 @@ id: c-struct
 language: C
 role: item
 symbolType: struct
-nestedItems:
-  kind: enum_specifier
-  has: { field: body, kind: enumerator_list }
 rule:
   kind: struct_specifier
   has:
@@ -54,9 +51,6 @@ id: c-union
 language: C
 role: item
 symbolType: struct
-nestedItems:
-  kind: enum_specifier
-  has: { field: body, kind: enumerator_list }
 rule:
   kind: union_specifier
   has:
@@ -79,10 +73,6 @@ id: c-typedef-struct
 language: C
 role: item
 symbolType: struct
-nestedItems:
-  kind: enum_specifier
-  has: { field: body, kind: enumerator_list }
-memberField: type
 rule:
   kind: type_definition
   all:
@@ -106,7 +96,6 @@ id: c-typedef-enum
 language: C
 role: item
 symbolType: enum
-memberField: type
 rule:
   kind: type_definition
   all:

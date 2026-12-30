@@ -1,6 +1,6 @@
 //! Combined outline extraction.
 //!
-//! Items and members share a cursor unless a rule specifies a separate scope. At file scope,
+//! A single cursor visits file-level items and their members. At file scope,
 //! active item rules take priority. Filtered rules still identify scope boundaries
 //! so nested declarations do not appear as top-level items. A declaration can
 //! wrap a different symbol directly, such as a C variable declaring a struct.
@@ -8,7 +8,7 @@
 //! Item rules are indexed by node kind. Member rules are grouped by parent
 //! item rule id, then indexed by child node kind within each group.
 
-use ast_grep_config::{GlobalRules, Rule, RuleConfig};
+use ast_grep_config::{GlobalRules, RuleConfig};
 use ast_grep_core::{
   Language, Matcher, Node, NodeMatch,
   tree_sitter::{
@@ -18,9 +18,7 @@ use ast_grep_core::{
 };
 use std::collections::HashMap;
 
-use crate::extractor::{
-  ItemExtractor, MemberExtractor, OutlineRuleError, SerializableOutlineRule, compile_nested_items,
-};
+use crate::extractor::{ItemExtractor, MemberExtractor, OutlineRuleError, SerializableOutlineRule};
 use crate::model::{OutlineItem, OutlineMember, SymbolType};
 use crate::options::OutlineExtractorOptions;
 
@@ -34,7 +32,7 @@ pub struct CombinedExtractors<L: Language> {
   /// Dense node-kind index into `item_extractors`; shared across the whole file.
   item_kind_index: Vec<Vec<usize>>,
   /// Filtered items still delimit scopes, but need no templates or member extraction.
-  scopes: Vec<(SymbolType, RuleConfig<L>, Option<Rule>)>,
+  scopes: Vec<(SymbolType, RuleConfig<L>)>,
   scope_kind_index: Vec<Vec<usize>>,
   /// Member extractors parsed once and referenced by parent-scoped groups below.
   member_extractors: Vec<MemberExtractor<L>>,
@@ -82,8 +80,7 @@ impl<L: Language> CombinedExtractors<L> {
         if let SerializableOutlineRule::Item(item) = extractor {
           let kind = item.common.symbol_type;
           let rule = RuleConfig::try_from(item.common.into_rule_config(), globals)?;
-          let nested = compile_nested_items(&rule, item.nested_items)?;
-          scopes.push((kind, rule, nested));
+          scopes.push((kind, rule));
         }
         continue;
       }
@@ -102,7 +99,7 @@ impl<L: Language> CombinedExtractors<L> {
     }
     Ok(Self {
       item_kind_index: item_kind_index(item_extractors.iter().map(|item| &item.common.rule)),
-      scope_kind_index: item_kind_index(scopes.iter().map(|(_, rule, _)| rule)),
+      scope_kind_index: item_kind_index(scopes.iter().map(|(_, rule)| rule)),
       member_index_by_parent: member_index_by_parent(&member_extractors),
       item_extractors,
       scopes,
@@ -131,10 +128,10 @@ impl<L: Language> CombinedExtractors<L> {
       .map(|&idx| &self.item_extractors[idx])
   }
 
-  fn matching_scopes<'a, 'tree>(
+  fn matching_scope_types<'a, 'tree>(
     &'a self,
-    node: &Node<'tree, StrDoc<L>>,
-  ) -> impl Iterator<Item = (SymbolType, Option<&'a Rule>)>
+    node: &'a Node<'tree, StrDoc<L>>,
+  ) -> impl Iterator<Item = SymbolType> + 'a
   where
     L: LanguageExt,
   {
@@ -144,10 +141,8 @@ impl<L: Language> CombinedExtractors<L> {
       .into_iter()
       .flatten()
       .filter_map(|&idx| {
-        let (symbol, rule, nested) = &self.scopes[idx];
-        node
-          .matches(&rule.matcher)
-          .then_some((*symbol, nested.as_ref()))
+        let (symbol, rule) = &self.scopes[idx];
+        node.matches(&rule.matcher).then_some(*symbol)
       })
   }
 
@@ -161,7 +156,6 @@ impl<L: Language> CombinedExtractors<L> {
     OutlineItemIter {
       combined: self,
       traversal: Prune::new(&root),
-      nested_scopes: Vec::new(),
       filtered_parent: None,
       hidden_types: Vec::new(),
     }
@@ -215,7 +209,6 @@ impl<'a, L: Language> ScopedMemberExtractors<'a, L> {
 struct OutlineItemIter<'a, 'tree, L: LanguageExt> {
   combined: &'a CombinedExtractors<L>,
   traversal: Prune<'tree, L>,
-  nested_scopes: Vec<(PruneSubtree<'tree>, &'a Rule)>,
   filtered_parent: Option<PruneSubtree<'tree>>,
   hidden_types: Vec<SymbolType>,
 }
@@ -244,90 +237,43 @@ impl<'a, 'tree, L: LanguageExt> OutlineItemIter<'a, 'tree, L> {
       self.filtered_parent = None;
       self.hidden_types.clear();
     }
-    while self
-      .nested_scopes
-      .last()
-      .is_some_and(|(parent, _)| self.traversal.has_left_subtree(*parent))
-    {
-      self.nested_scopes.pop();
-    }
-    if let Some(&(_, nested)) = self.nested_scopes.last()
-      && !node.matches(nested)
-    {
-      self.traversal.descend();
-      return None;
-    }
     let Some((extractor, node_match)) = combined.match_item(&node, &self.hidden_types) else {
-      if !self.nested_scopes.is_empty() {
-        self.traversal.descend();
-        return None;
-      }
       if self.filtered_parent.is_some() {
         self.traversal.skip_subtree();
         return None;
       }
       // A filtered declaration can wrap another top-level item (e.g. a C struct).
-      // By default only direct children are eligible. An explicit nested rule can look deeper.
-      for (symbol, nested) in combined.matching_scopes(&node) {
-        self.hidden_types.push(symbol);
-        if let Some(rule) = nested {
-          self.nested_scopes.push((item_subtree, rule));
-        }
-      }
+      // Only consider direct children, and never re-emit the same symbol as private.
+      self
+        .hidden_types
+        .extend(combined.matching_scope_types(&node));
       if !self.hidden_types.is_empty() {
         self.filtered_parent = Some(item_subtree);
       }
       self.traversal.descend();
       return None;
     };
-    let members = self.collect_members(extractor, node, item_subtree);
+    let members = self.collect_members_for_item(&extractor.common.rule.id, item_subtree);
     let item = extractor.extract(&node_match, members);
     combined.options.keep_item(&item).then_some(item)
   }
 
-  fn collect_members(
+  fn collect_members_for_item(
     &mut self,
-    extractor: &'a ItemExtractor<L>,
-    node: Node<'tree, StrDoc<L>>,
+    item_rule_id: &str,
     item_subtree: PruneSubtree<'tree>,
   ) -> Vec<OutlineMember<'tree>> {
-    let id = &extractor.common.rule.id;
-    if let Some(nested) = &extractor.nested_items {
-      // Member extraction prunes whole fields. Keep the item cursor independent
-      // so a declaration inside a field can still become an item.
-      self.nested_scopes.push((item_subtree, nested));
-      self.traversal.descend();
-    } else if extractor.member_field.is_some() {
+    let Some(member_extractors) = self.combined.member_scope_for(item_rule_id) else {
       self.traversal.skip_subtree();
-    } else {
-      return self
-        .combined
-        .collect_members_for_item(&mut self.traversal, id);
-    }
-    let root = match &extractor.member_field {
-      Some(field) => node.field(field),
-      None => Some(node),
-    };
-    let Some(root) = root else { return vec![] };
-    self
-      .combined
-      .collect_members_for_item(&mut Prune::new(&root), id)
-  }
-}
-
-impl<L: LanguageExt> CombinedExtractors<L> {
-  fn collect_members_for_item<'tree>(
-    &self,
-    traversal: &mut Prune<'tree, L>,
-    item_rule_id: &str,
-  ) -> Vec<OutlineMember<'tree>> {
-    let Some(member_extractors) = self.member_scope_for(item_rule_id) else {
-      traversal.skip_subtree();
       return vec![];
     };
-    let item_subtree = traversal.current_subtree();
-    traversal.descend();
-    collect_scoped_members(traversal, member_extractors, &self.options, item_subtree)
+    self.traversal.descend();
+    collect_scoped_members(
+      &mut self.traversal,
+      member_extractors,
+      &self.combined.options,
+      item_subtree,
+    )
   }
 }
 
