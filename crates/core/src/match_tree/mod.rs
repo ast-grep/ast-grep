@@ -10,10 +10,9 @@ use crate::{Doc, Node, Pattern};
 
 use std::borrow::Cow;
 
-// Matching multi-metavar like $$$A probes the next pattern node against each
-// candidate sibling to decide where the ellipsis ends.
-// `probe` creates an isolated view over the current aggregator so failed probes
-// cannot leak bindings without deep-cloning an owned MetaVarEnv.
+// To find the end of an ellipsis like $$$A, probe the next pattern node
+// against each candidate sibling. Each probe can read existing bindings,
+// but its own captures must stay local to that probe.
 // See https://github.com/ast-grep/ast-grep/pull/2670
 trait Aggregator<'t, D: Doc> {
   type Probe<'a>: Aggregator<'t, D>
@@ -445,6 +444,11 @@ mod test {
     assert_eq!(env["X"], "a");
     assert_eq!(env["A"], "[b, ,, c]");
     test_non_match("$F($X, $$$A, $X)", "foo(a, b, c, d)");
+
+    // The second $X must see the first capture from the same probe.
+    let env = test_match("f($$$A, pair($X, $X))", "f(pair(a, b), pair(c, c))");
+    assert_eq!(env["A"], "[pair(a, b)]");
+    assert_eq!(env["X"], "c");
 
     let env = test_match(
       "function $F($$$A) {\n  $$$B\n  $F($$$C);\n  $$$D\n}",

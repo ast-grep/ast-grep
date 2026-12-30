@@ -170,11 +170,10 @@ fn may_match_ellipsis_impl<'p, 't: 'p, D: Doc>(
     return Some(ControlFlow::Continue);
   }
   loop {
-    // Probe the next goal against a borrowed probe aggregator to find the ellipsis end.
-    // This prevents failed metavar probes from leaking bindings into the real env
-    // without deep-cloning an already-owned MetaVarEnv on every non-matching sibling.
-    // Note the match_node_impl here matches the peek nodes, the real consumption and
-    // env write will be done in `match_single_node_while_skip_trivial`
+    // Probe each sibling in isolation to find the end of the ellipsis.
+    // A `Cow` probe borrows the environment until it records a capture.
+    // That first write clones the `MetaVarEnv` even if a later check fails.
+    // `match_single_node_while_skip_trivial` records the actual bindings.
     // See https://github.com/ast-grep/ast-grep/pull/2670
     let matched_next = {
       let mut probe = agg.probe();
