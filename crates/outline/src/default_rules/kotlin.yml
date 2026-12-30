@@ -265,6 +265,9 @@ rule:
         any:
           - kind: class_body
           - kind: enum_class_body
+        not:
+          inside:
+            kind: enum_entry
 name: $NAME
 isPublic:
   not:
@@ -289,6 +292,9 @@ rule:
         any:
           - kind: class_body
           - kind: enum_class_body
+        not:
+          inside:
+            kind: enum_entry
 name: $NAME
 isPublic:
   not:
