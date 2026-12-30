@@ -46,6 +46,11 @@ public class Outer {
   public interface IListener { void OnEvent(); }
   public void Run() {}
 }
+
+interface IApi {
+  class Default {}
+  private class Hidden {}
+}
 "#,
     r#"
 - Class item exported Outer
@@ -55,6 +60,9 @@ public class Outer {
   - Struct private Range
   - Interface public IListener
   - Method public Run
+- Interface item private IApi
+  - Class public Default
+  - Class private Hidden
 "#,
   );
 }

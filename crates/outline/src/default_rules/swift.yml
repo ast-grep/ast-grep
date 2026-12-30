@@ -186,11 +186,17 @@ rule:
     - has:
         kind: type_identifier
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: enum_class_body
 name: $NAME
 isPublic:
   has:
     kind: modifiers
-    regex: 'public|open'
+    has:
+      kind: visibility_modifier
+      regex: '^(public|open)$'
 ---
 id: swift-nested-struct
 language: Swift
@@ -206,11 +212,17 @@ rule:
     - has:
         kind: type_identifier
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: enum_class_body
 name: $NAME
 isPublic:
   has:
     kind: modifiers
-    regex: public
+    has:
+      kind: visibility_modifier
+      regex: '^public$'
 ---
 id: swift-nested-enum
 language: Swift
@@ -226,11 +238,17 @@ rule:
     - has:
         kind: type_identifier
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: enum_class_body
 name: $NAME
 isPublic:
   has:
     kind: modifiers
-    regex: public
+    has:
+      kind: visibility_modifier
+      regex: '^public$'
 ---
 id: swift-nested-actor
 language: Swift
@@ -246,8 +264,14 @@ rule:
     - has:
         kind: type_identifier
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: enum_class_body
 name: $NAME
 isPublic:
   has:
     kind: modifiers
-    regex: public
+    has:
+      kind: visibility_modifier
+      regex: '^public$'

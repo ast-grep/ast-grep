@@ -239,12 +239,23 @@ rule:
     - has:
         field: name
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: interface_body
+          - kind: enum_body_declarations
+          - kind: annotation_type_body
 name: $NAME
 isPublic:
-  has:
-    kind: modifiers
-    has:
-      pattern: public
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body
 ---
 id: java-nested-annotation-type
 language: Java
@@ -257,12 +268,23 @@ rule:
     - has:
         field: name
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: interface_body
+          - kind: enum_body_declarations
+          - kind: annotation_type_body
 name: $NAME
 isPublic:
-  has:
-    kind: modifiers
-    has:
-      pattern: public
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body
 ---
 id: java-nested-enum
 language: Java
@@ -275,12 +297,23 @@ rule:
     - has:
         field: name
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: interface_body
+          - kind: enum_body_declarations
+          - kind: annotation_type_body
 name: $NAME
 isPublic:
-  has:
-    kind: modifiers
-    has:
-      pattern: public
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body
 ---
 id: java-nested-class
 language: Java
@@ -293,12 +326,23 @@ rule:
     - has:
         field: name
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: interface_body
+          - kind: enum_body_declarations
+          - kind: annotation_type_body
 name: $NAME
 isPublic:
-  has:
-    kind: modifiers
-    has:
-      pattern: public
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body
 ---
 id: java-nested-record
 language: Java
@@ -311,9 +355,20 @@ rule:
     - has:
         field: name
         pattern: $NAME
+    - inside:
+        any:
+          - kind: class_body
+          - kind: interface_body
+          - kind: enum_body_declarations
+          - kind: annotation_type_body
 name: $NAME
 isPublic:
-  has:
-    kind: modifiers
-    has:
-      pattern: public
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body

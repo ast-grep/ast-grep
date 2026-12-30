@@ -312,8 +312,8 @@ public @interface Marker {}
 - Interface item exported Marker
 - Interface item private Config
   - Method public value
-  - Interface private Nested
-  - Class private Helper
+  - Interface public Nested
+  - Class public Helper
   - Method public count
 "#,
   );
@@ -333,7 +333,12 @@ public class Outer {
   public interface Listener { void onEvent(); }
   public static class Builder { int size; Builder() {} Outer build() { return null; } }
   @interface Marker { int value(); }
+  static { class Local {} }
   void run() {}
+}
+
+interface Api {
+  class Default {}
 }
 "#,
     r#"
@@ -345,6 +350,8 @@ public class Outer {
   - Class public Builder
   - Interface private Marker
   - Method private run
+- Interface item private Api
+  - Class public Default
 "#,
   );
 }
@@ -515,6 +522,8 @@ public class Outer {
   struct Pair { init() {} func swap() {} }
   open class Builder { init() {} func build() {} }
   actor Worker { func work() {} }
+  @available(*, deprecated, message: "not public") struct Hidden {}
+  var size: Int { struct Local {}; return 0 }
   func run() {}
 }
 "#,
@@ -524,6 +533,7 @@ public class Outer {
   - Struct private Pair
   - Class public Builder
   - Object private Worker
+  - Struct private Hidden
   - Method private run
 "#,
   );

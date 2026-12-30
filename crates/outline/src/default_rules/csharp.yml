@@ -281,9 +281,19 @@ rule:
     pattern: $NAME
 name: $NAME
 isPublic:
-  has:
-    kind: modifier
-    regex: '^public$'
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
 ---
 id: csharp-nested-class
 language: CSharp
@@ -297,9 +307,19 @@ rule:
     pattern: $NAME
 name: $NAME
 isPublic:
-  has:
-    kind: modifier
-    regex: '^public$'
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
 ---
 id: csharp-nested-record
 language: CSharp
@@ -313,9 +333,19 @@ rule:
     pattern: $NAME
 name: $NAME
 isPublic:
-  has:
-    kind: modifier
-    regex: '^public$'
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
 ---
 id: csharp-nested-struct
 language: CSharp
@@ -329,9 +359,19 @@ rule:
     pattern: $NAME
 name: $NAME
 isPublic:
-  has:
-    kind: modifier
-    regex: '^public$'
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
 ---
 id: csharp-nested-enum
 language: CSharp
@@ -345,6 +385,16 @@ rule:
     pattern: $NAME
 name: $NAME
 isPublic:
-  has:
-    kind: modifier
-    regex: '^public$'
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
