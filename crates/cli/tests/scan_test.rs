@@ -329,6 +329,45 @@ fn test_sg_scan_multiple_rules_in_one_file() -> Result<()> {
   Ok(())
 }
 
+#[test]
+fn test_files_with_matches_lists_file_once() -> Result<()> {
+  let dir = create_test_files([
+    ("sgconfig.yml", CONFIG),
+    ("rule.yml", SEVERITY_RULES),
+    ("test.ts", "Some(123) + Some(456)"),
+    ("clean.ts", "None"),
+  ])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args([
+      "scan",
+      "--files-with-matches",
+      "-r",
+      "rule.yml",
+      "test.ts",
+      "clean.ts",
+    ])
+    .assert()
+    .failure()
+    .stdout("test.ts\n")
+    .stderr(contains("2 error"));
+  Ok(())
+}
+
+#[test]
+fn test_files_with_matches_lists_stdin_once() -> Result<()> {
+  let dir = create_test_files([("sgconfig.yml", CONFIG), ("rule.yml", SEVERITY_RULES)])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["scan", "--stdin", "--files-with-matches", "-r", "rule.yml"])
+    .write_stdin("Some(123) + Some(456)")
+    .assert()
+    .failure()
+    .stdout("STDIN\n")
+    .stderr(contains("2 error"));
+  Ok(())
+}
+
 // see #517, #668
 #[test]
 fn test_sg_scan_py_empty_text() -> Result<()> {
