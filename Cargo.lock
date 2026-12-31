@@ -2499,9 +2499,9 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter-swift"
-version = "0.7.4"
+version = "0.7.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2688c06564afa397313e0db17d140a73e2c6a47f3884794614246167c9dd5dfd"
+checksum = "72823cee9bf99cf33f7c5a83bffe234f1e346365177aab7c8575737318a5e97f"
 dependencies = [
  "cc",
  "tree-sitter-language",
