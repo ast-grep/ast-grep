@@ -202,23 +202,30 @@ fn run_worker<W: PathWorker + ?Sized + 'static, P: Printer>(
 pub struct MaxItemCounter(AtomicUsize);
 
 impl MaxItemCounter {
-  /// The baseline is to pack two usize (max and curr item)
-  /// into one atomic usize without underflowing
-  pub const BASELINE: usize = 2usize << 20;
-
   pub fn new(max: u16) -> Self {
-    Self(AtomicUsize::new(max as usize + Self::BASELINE))
+    Self(AtomicUsize::new(max as usize))
   }
 
-  /// returning the actual reserved count
+  /// Reserve up to `count` results without letting concurrent claims wrap the budget.
   pub fn claim(&self, count: usize) -> usize {
-    let count = count.min(Self::BASELINE);
-    let prev = self.0.fetch_sub(count, Ordering::AcqRel);
-    prev.saturating_sub(Self::BASELINE).min(count)
+    let mut remaining = self.0.load(Ordering::Acquire);
+    while remaining > 0 {
+      let granted = count.min(remaining);
+      match self.0.compare_exchange_weak(
+        remaining,
+        remaining - granted,
+        Ordering::AcqRel,
+        Ordering::Acquire,
+      ) {
+        Ok(_) => return granted,
+        Err(actual) => remaining = actual,
+      }
+    }
+    0
   }
 
   pub fn reached_max(&self) -> bool {
-    self.0.load(Ordering::Acquire) <= Self::BASELINE
+    self.0.load(Ordering::Acquire) == 0
   }
 }
 
@@ -254,11 +261,8 @@ mod tests {
   #[test]
   fn test_max_item_counter_initialization() {
     let counter = MaxItemCounter::new(100);
-    assert_eq!(
-      counter.0.load(Ordering::Acquire),
-      100 + MaxItemCounter::BASELINE
-    );
     assert!(!counter.reached_max());
+    assert_eq!(counter.claim(100), 100);
   }
 
   #[test]
@@ -318,16 +322,12 @@ mod tests {
   }
 
   #[test]
-  fn test_max_item_counter_claim_more_than_baseline() {
+  fn test_max_item_counter_repeated_oversized_claims() {
     let counter = MaxItemCounter::new(10);
-
-    // Try to claim more than BASELINE, should be clamped
-    let huge_count = MaxItemCounter::BASELINE + 1000;
-    let claimed = counter.claim(huge_count);
-
-    // Should only claim up to the max (10)
-    assert_eq!(claimed, 10);
+    assert_eq!(counter.claim(usize::MAX), 10);
+    assert_eq!(counter.claim(usize::MAX), 0);
     assert!(counter.reached_max());
+    assert_eq!(counter.claim(1), 0);
   }
 
   #[test]
