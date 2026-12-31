@@ -4,8 +4,11 @@ use ansi_term::{Color, Style};
 use anyhow::Result;
 use similar::{ChangeTag, DiffOp, TextDiff};
 
+use std::cell::LazyCell;
+use std::collections::HashSet;
 use std::fmt::Display;
 use std::io::Write;
+use std::ops::Range;
 
 // TODO: use termcolor instead
 /// Print diff styles for colored output
@@ -53,7 +56,42 @@ impl DiffStyles {
     writer: &mut impl Write,
     context: usize,
   ) -> Result<()> {
-    print_diff(self, old, new, writer, context)
+    print_diff(self, old, new, 0, writer, context)
+  }
+
+  /// Prints the diff of replacing `range`, which starts at `line`, in `source`.
+  /// It compares only the lines around `range`, not the whole file.
+  pub fn print_edit(
+    &self,
+    source: &str,
+    range: Range<usize>,
+    line: usize,
+    replacement: &str,
+    writer: &mut impl Write,
+    context: usize,
+  ) -> Result<()> {
+    let start = source[..range.start]
+      .rmatch_indices('\n')
+      .nth(context)
+      .map_or(0, |(i, _)| i + 1);
+    let edit_end = source[range.end..]
+      .find('\n')
+      .map_or(source.len(), |i| range.end + i + 1);
+    let before = &source[start..range.start];
+    let mut new = format!("{before}{replacement}{}", &source[range.end..edit_end]);
+    // The diff moves an edit down while the next line repeats it. Context starts after those lines.
+    let edited = LazyCell::new(|| {
+      let lines = source[start..edit_end].split_inclusive('\n');
+      lines
+        .chain(new.split_inclusive('\n'))
+        .collect::<HashSet<_>>()
+    });
+    let rest = source[edit_end..].split_inclusive('\n');
+    let repeated = rest.clone().take_while(|l| edited.contains(l)).count();
+    let end = edit_end + rest.take(repeated + context).map(str::len).sum::<usize>();
+    new.push_str(&source[edit_end..end]);
+    let first_line = line - before.matches('\n').count();
+    print_diff(self, &source[start..end], &new, first_line, writer, context)
   }
 }
 
@@ -77,9 +115,9 @@ fn index_display(index: Option<usize>, style: Style, width: usize) -> impl Displ
 
 // TODO: currently diff print context is three lines before/after the match.
 // This is suboptimal. We should use function/class as the enclosing scope to print relevant lines. See #155
-fn compute_header(group: &[DiffOp]) -> String {
-  let old_start = group[0].old_range().start;
-  let new_start = group[0].new_range().start;
+fn compute_header(group: &[DiffOp], first_line: usize) -> String {
+  let old_start = first_line + group[0].old_range().start;
+  let new_start = first_line + group[0].new_range().start;
   let (old_len, new_len) = group.iter().fold((0, 0), |(o, n), op| {
     (o + op.old_range().len(), n + op.new_range().len())
   });
@@ -90,15 +128,18 @@ fn print_diff(
   styles: &DiffStyles,
   old: &str,
   new: &str,
+  first_line: usize,
   writer: &mut impl Write,
   context: usize,
 ) -> Result<()> {
   let diff = TextDiff::from_lines(old, new);
+  let width = |end| usize::checked_ilog10(first_line + end).unwrap_or(0) as usize + 1;
+  let in_file = |index: Option<usize>| index.map(|i| first_line + i);
   for group in diff.grouped_ops(context) {
     let op = group.last().unwrap();
-    let old_width = op.old_range().end.checked_ilog10().unwrap_or(0) as usize + 1;
-    let new_width = op.new_range().end.checked_ilog10().unwrap_or(0) as usize + 1;
-    let header = compute_header(&group);
+    let old_width = width(op.old_range().end);
+    let new_width = width(op.new_range().end);
+    let header = compute_header(&group, first_line);
     writeln!(writer, "{}", styles.hunk_header.paint(header))?;
     for op in group {
       for change in diff.iter_inline_changes(&op) {
@@ -110,8 +151,8 @@ fn print_diff(
         write!(
           writer,
           "{} {}│{}",
-          index_display(change.old_index(), line_num, old_width),
-          index_display(change.new_index(), line_num, new_width),
+          index_display(in_file(change.old_index()), line_num, old_width),
+          index_display(in_file(change.new_index()), line_num, new_width),
           s.paint(sign),
         )?;
         for (emphasized, value) in change.iter_strings_lossy() {
@@ -128,4 +169,41 @@ fn print_diff(
     }
   }
   Ok(())
+}
+
+#[cfg(test)]
+mod test {
+  use super::*;
+
+  #[test]
+  fn test_print_edit_same_as_whole_file_diff() {
+    let numbered = (1..=12).map(|i| format!("line {i}\n")).collect::<String>();
+    let crlf = numbered.replace('\n', "\r\n");
+    let cases = [
+      (numbered.as_str(), "line 1\n"),
+      (&numbered, "line 9\nline 10"),
+      (numbered.trim_end(), "line 12"),
+      (&crlf, "line 9"),
+      // the diff moves the edit past the empty lines
+      ("a\nedit\n\n\n\n\n\nb\nc\nd\ne\n", "edit"),
+      // or past copies of the removed lines
+      ("a\nb\na\nb\na\nb\na\nb\na\nb\nc\nd\ne\n", "a\nb\n"),
+    ];
+    let styles = DiffStyles::no_color();
+    for (source, old) in cases {
+      let start = source.find(old).unwrap();
+      let range = start..start + old.len();
+      let line = source[..start].matches('\n').count();
+      for replacement in ["", "new", "\n\nnew\n", &format!("{old}\n{old}")] {
+        let new = source.replacen(old, replacement, 1);
+        let (mut whole, mut edit) = (vec![], vec![]);
+        styles.print_diff(source, &new, &mut whole, 3).unwrap();
+        styles
+          .print_edit(source, range.clone(), line, replacement, &mut edit, 3)
+          .unwrap();
+        let whole = String::from_utf8(whole).unwrap();
+        assert_eq!(String::from_utf8(edit).unwrap(), whole);
+      }
+    }
+  }
 }

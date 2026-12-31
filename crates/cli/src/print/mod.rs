@@ -137,6 +137,13 @@ impl<'n> Diff<'n> {
     ret
   }
 
+  /// Returns the line where `range` starts. It can be before the matched node if the fix expands.
+  pub fn start_line(&self) -> usize {
+    let node = &self.node_match;
+    let expanded = &self.get_root_text()[self.range.start..node.range().start];
+    node.start_pos().line() - expanded.matches('\n').count()
+  }
+
   /// Returns the root doc source code
   /// N.B. this can be different from node.text() because
   /// tree-sitter's root Node may not start at the begining
