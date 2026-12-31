@@ -5,6 +5,7 @@
 //! * KindMatcher: matches a node based on its `kind`
 //! * RegexMatcher: matches a node based on its textual content using regex.
 
+mod hcl;
 mod kind;
 mod node_match;
 mod pattern;

@@ -1,5 +1,6 @@
 use super::Aggregator;
 use super::strictness::{MatchOneNode, MatchStrictness};
+use crate::language::Language;
 use crate::matcher::{PatternNode, kind_utils};
 use crate::meta_var::MetaVariable;
 use crate::{Doc, Node};
@@ -83,6 +84,52 @@ fn match_nodes_impl_recursive<'tree, D: Doc>(
   let mut cand_children = candidates.peekable();
   cand_children.peek()?;
   loop {
+    // Comments alone do not create an HCL body. Skip such comments in
+    // strictness modes that already ignore comments during matching.
+    if let (Some(PatternNode::Internal { kind_id, children }), Some(candidate)) =
+      (goal_children.peek(), cand_children.peek())
+      && candidate.is_extra()
+      && candidate.kind() == "comment"
+      && strictness_skips_hcl_comment(strictness)
+      && !children.is_empty()
+      && children
+        .iter()
+        .all(|child| try_get_ellipsis_mode(child).is_ok())
+      && candidate.lang().kind_to_id("body") == *kind_id
+      && candidate.parent().is_some_and(|parent| {
+        parent.kind() == "block" && !parent.children().any(|c| c.kind() == "body")
+      })
+    {
+      cand_children.next();
+      cand_children.peek()?;
+      continue;
+    }
+    // HCL omits the body node entirely when a block is empty. An HCL body
+    // consisting only of multi metavariables can match that empty block.
+    if let (Some(&PatternNode::Internal { kind_id, children }), Some(candidate)) =
+      (goal_children.peek(), cand_children.peek())
+      && candidate.text() == "}"
+      && !children.is_empty()
+      && children
+        .iter()
+        .all(|child| try_get_ellipsis_mode(child).is_ok())
+      && candidate.kind() == "block_end"
+      && candidate.lang().kind_to_id("body") == *kind_id
+      && candidate
+        .parent()
+        .is_some_and(|parent| parent.kind() == "block")
+    {
+      for child in children {
+        if let PatternNode::MetaVar {
+          meta_var: MetaVariable::MultiCapture(name),
+        } = child
+        {
+          agg.match_ellipsis(Some(name.as_str()), Vec::new(), 0)?;
+        }
+      }
+      goal_children.next();
+      continue;
+    }
     match may_match_ellipsis_impl(&mut goal_children, &mut cand_children, agg, strictness)? {
       ControlFlow::Return => return Some(()),
       ControlFlow::Continue => continue,
@@ -100,13 +147,40 @@ fn match_nodes_impl_recursive<'tree, D: Doc>(
     }
     let consumed_goal = goal_children.next();
     // if goal runs out, do not proceed cand nodes
-    if consumed_goal.is_some() {
-      cand_children.next();
-    }
+    let consumed_candidate = if consumed_goal.is_some() {
+      cand_children.next()
+    } else {
+      None
+    };
     if goal_children.peek().is_none() {
       // all goal found
       let has_trailing = cand_children.all(|n| strictness.should_skip_trailing(&n));
       return has_trailing.then_some(());
+    }
+    if cand_children.peek().is_none()
+      && let Some(last) = consumed_candidate
+      && last.lang().kind_to_id("block_start") != 0
+      && last.parent().is_some_and(|body| {
+        body.kind() == "body" && body.parent().is_some_and(|block| block.kind() == "block")
+      })
+    {
+      let mut empty_tail = true;
+      for goal in goal_children.by_ref() {
+        if try_get_ellipsis_mode(goal).is_err() {
+          empty_tail = false;
+          break;
+        }
+        if let PatternNode::MetaVar {
+          meta_var: MetaVariable::MultiCapture(name),
+        } = goal
+        {
+          agg.match_ellipsis(Some(name.as_str()), Vec::new(), 0)?;
+        }
+      }
+      if empty_tail {
+        return Some(());
+      }
+      return None;
     }
     cand_children.peek()?;
   }
@@ -116,6 +190,10 @@ enum ControlFlow {
   Continue,
   Fallthrough,
   Return,
+}
+
+fn strictness_skips_hcl_comment(strictness: &MatchStrictness) -> bool {
+  !matches!(strictness, MatchStrictness::Cst | MatchStrictness::Ast)
 }
 
 /// returns None means no match

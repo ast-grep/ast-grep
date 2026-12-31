@@ -21,9 +21,27 @@ pub struct Pattern {
 pub struct PatternBuilder<'a> {
   selector: Option<&'a str>,
   src: Cow<'a, str>,
+  hcl_marker: Option<String>,
 }
 
-impl PatternBuilder<'_> {
+impl<'a> PatternBuilder<'a> {
+  fn new<L: Language>(src: &'a str, lang: &L, selector: Option<&'a str>) -> Self {
+    let processed = lang.pre_process_pattern(src);
+    if let Some(rewritten) = super::hcl::rewrite(lang, &processed) {
+      Self {
+        selector,
+        src: Cow::Owned(rewritten.source),
+        hcl_marker: Some(rewritten.marker),
+      }
+    } else {
+      Self {
+        selector,
+        src: processed,
+        hcl_marker: None,
+      }
+    }
+  }
+
   pub fn build<D, F>(&self, parse: F) -> Result<Pattern, PatternError>
   where
     F: FnOnce(&str) -> Result<D, String>,
@@ -31,10 +49,11 @@ impl PatternBuilder<'_> {
   {
     let doc = parse(&self.src).map_err(PatternError::Parse)?;
     let root = Root::doc(doc);
+    let marker = self.hcl_marker.as_deref();
     let pattern = if let Some(selector) = self.selector {
-      self.contextual(&root, selector)?
+      self.contextual_with_marker(&root, selector, marker)?
     } else {
-      self.single(&root)?
+      self.single(&root, marker)?
     };
     // A multi meta variable matches a list of nodes, but a pattern matches a
     // single node, so `$$$MULTI` as the root of a pattern is invalid input.
@@ -46,7 +65,7 @@ impl PatternBuilder<'_> {
     }
     Ok(pattern)
   }
-  fn single<D: Doc>(&self, root: &Root<D>) -> Result<Pattern, PatternError> {
+  fn single<D: Doc>(&self, root: &Root<D>, marker: Option<&str>) -> Result<Pattern, PatternError> {
     let goal = root.root();
     if goal.children().len() == 0 {
       return Err(PatternError::NoContent(self.src.to_string()));
@@ -55,10 +74,19 @@ impl PatternBuilder<'_> {
       return Err(PatternError::MultipleNode(self.src.to_string()));
     }
     let node = Pattern::single_matcher(root);
-    Ok(Pattern::from(node))
+    Ok(Pattern {
+      node: convert_node_to_pattern_with_marker(node, marker),
+      root_kind: None,
+      strictness: MatchStrictness::Smart,
+    })
   }
 
-  fn contextual<D: Doc>(&self, root: &Root<D>, selector: &str) -> Result<Pattern, PatternError> {
+  fn contextual_with_marker<D: Doc>(
+    &self,
+    root: &Root<D>,
+    selector: &str,
+    marker: Option<&str>,
+  ) -> Result<Pattern, PatternError> {
     let goal = root.root();
     let kind_matcher = KindMatcher::try_new(selector, root.lang().clone())?;
     let Some(node) = goal.find(&kind_matcher) else {
@@ -69,7 +97,7 @@ impl PatternBuilder<'_> {
     };
     Ok(Pattern {
       root_kind: Some(node.kind_id()),
-      node: convert_node_to_pattern(node.get_node().clone()),
+      node: convert_node_to_pattern_with_marker(node.get_node().clone(), marker),
       strictness: MatchStrictness::Smart,
     })
   }
@@ -221,7 +249,16 @@ impl<'r, D: Doc> From<Node<'r, D>> for Pattern {
 }
 
 fn convert_node_to_pattern<D: Doc>(node: Node<'_, D>) -> PatternNode {
-  if let Some(meta_var) = extract_var_from_node(&node) {
+  convert_node_to_pattern_with_marker(node, None)
+}
+
+fn convert_node_to_pattern_with_marker<D: Doc>(
+  node: Node<'_, D>,
+  marker: Option<&str>,
+) -> PatternNode {
+  if let Some(meta_var) =
+    super::hcl::extract(&node, marker).or_else(|| extract_var_from_node(&node))
+  {
     PatternNode::MetaVar { meta_var }
   } else if node.is_leaf() {
     PatternNode::Terminal {
@@ -234,7 +271,7 @@ fn convert_node_to_pattern<D: Doc>(node: Node<'_, D>) -> PatternNode {
       if n.is_missing() {
         None
       } else {
-        Some(PatternNode::from(n))
+        Some(convert_node_to_pattern_with_marker(n, marker))
       }
     });
     PatternNode::Internal {
@@ -366,11 +403,7 @@ fn collect_vars<'p>(p: &'p PatternNode, vars: &mut HashSet<&'p str>) {
 
 impl Pattern {
   pub fn try_new<L: Language>(src: &str, lang: L) -> Result<Self, PatternError> {
-    let processed = lang.pre_process_pattern(src);
-    let builder = PatternBuilder {
-      selector: None,
-      src: processed,
-    };
+    let builder = PatternBuilder::new(src, &lang, None);
     lang.build_pattern(&builder)
   }
 
@@ -388,11 +421,7 @@ impl Pattern {
     selector: &str,
     lang: L,
   ) -> Result<Self, PatternError> {
-    let processed = lang.pre_process_pattern(context);
-    let builder = PatternBuilder {
-      selector: Some(selector),
-      src: processed,
-    };
+    let builder = PatternBuilder::new(context, &lang, Some(selector));
     lang.build_pattern(&builder)
   }
   fn single_matcher<D: Doc>(root: &Root<D>) -> Node<'_, D> {
