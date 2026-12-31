@@ -78,6 +78,48 @@ impl<'t, D: Doc> MetaVarEnv<'t, D> {
     }
   }
 
+  pub(crate) fn insert_in_cow(
+    env: &mut Cow<'_, Self>,
+    id: &str,
+    candidate: &Node<'t, D>,
+  ) -> Option<()> {
+    if !env.match_variable(id, candidate) {
+      return None;
+    }
+    env
+      .to_mut()
+      .single_matched
+      .insert(id.to_string(), candidate.clone());
+    Some(())
+  }
+
+  pub(crate) fn insert_multi_in_cow(
+    env: &mut Cow<'_, Self>,
+    id: &str,
+    nodes: Vec<Node<'t, D>>,
+  ) -> Option<()> {
+    if !env.match_multi_var(id, &nodes) {
+      return None;
+    }
+    env.to_mut().multi_matched.insert(id.to_string(), nodes);
+    Some(())
+  }
+
+  pub(crate) fn insert_single_as_multi_in_cow(
+    env: &mut Cow<'_, Self>,
+    id: &str,
+    candidate: &Node<'t, D>,
+  ) -> Option<()> {
+    if !env.match_multi_var(id, std::slice::from_ref(candidate)) {
+      return None;
+    }
+    env
+      .to_mut()
+      .multi_matched
+      .insert(id.to_string(), vec![candidate.clone()]);
+    Some(())
+  }
+
   pub fn get_match(&self, var: &str) -> Option<&'_ Node<'t, D>> {
     self.single_matched.get(var)
   }

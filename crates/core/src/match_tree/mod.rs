@@ -10,12 +10,16 @@ use crate::{Doc, Node, Pattern};
 
 use std::borrow::Cow;
 
-// the Clone bound is for matching multi-metavar like $$$A
-// since the next node in pattern determines how many nodes to bind to $$$A
-// we need to clone the aggregator to test each node in candidate
-// preferably, Aggregator should be cheap to clone, like Cow or a small struct
+// To find the end of an ellipsis like $$$A, probe the next pattern node
+// against each candidate sibling. Each probe can read existing bindings,
+// but its own captures must stay local to that probe.
 // See https://github.com/ast-grep/ast-grep/pull/2670
-trait Aggregator<'t, D: Doc>: Clone {
+trait Aggregator<'t, D: Doc> {
+  type Probe<'a>: Aggregator<'t, D>
+  where
+    Self: 'a;
+
+  fn probe(&self) -> Self::Probe<'_>;
   fn match_terminal(&mut self, node: &Node<'t, D>) -> Option<()>;
   fn match_meta_var(&mut self, var: &MetaVariable, node: &Node<'t, D>) -> Option<()>;
   fn match_ellipsis(
@@ -26,10 +30,15 @@ trait Aggregator<'t, D: Doc>: Clone {
   ) -> Option<()>;
 }
 
-#[derive(Clone)]
+#[derive(Copy, Clone)]
 struct ComputeEnd(usize);
 
 impl<'t, D: Doc> Aggregator<'t, D> for ComputeEnd {
+  type Probe<'a> = Self;
+
+  fn probe(&self) -> Self::Probe<'_> {
+    *self
+  }
   fn match_terminal(&mut self, node: &Node<'t, D>) -> Option<()> {
     self.0 = node.range().end;
     Some(())
@@ -69,8 +78,7 @@ fn match_leaf_meta_var<'tree, D: Doc>(
       if *named && !candidate.is_named() {
         None
       } else {
-        env.to_mut().insert(name, candidate.clone())?;
-        Some(())
+        MetaVarEnv::insert_in_cow(env, name, candidate)
       }
     }
     MV::Dropped(named) => {
@@ -85,14 +93,19 @@ fn match_leaf_meta_var<'tree, D: Doc>(
       debug_assert!(false, "Ellipsis should be matched in parent level");
       Some(())
     }
-    MV::MultiCapture(name) => {
-      env.to_mut().insert_multi(name, vec![candidate.clone()])?;
-      Some(())
-    }
+    MV::MultiCapture(name) => MetaVarEnv::insert_single_as_multi_in_cow(env, name, candidate),
   }
 }
 
 impl<'t, D: Doc> Aggregator<'t, D> for Cow<'_, MetaVarEnv<'t, D>> {
+  type Probe<'a>
+    = Cow<'a, MetaVarEnv<'t, D>>
+  where
+    Self: 'a;
+
+  fn probe(&self) -> Self::Probe<'_> {
+    Cow::Borrowed(self.as_ref())
+  }
   fn match_terminal(&mut self, _: &Node<'t, D>) -> Option<()> {
     Some(())
   }
@@ -109,7 +122,7 @@ impl<'t, D: Doc> Aggregator<'t, D> for Cow<'_, MetaVarEnv<'t, D>> {
       let mut matched = nodes;
       let skipped = matched.len().saturating_sub(skipped_anonymous);
       drop(matched.drain(skipped..));
-      self.to_mut().insert_multi(var, matched)?;
+      MetaVarEnv::insert_multi_in_cow(self, var, matched)?;
     }
     Some(())
   }
@@ -405,5 +418,153 @@ mod test {
     assert_eq!(env["Q"], "q");
     assert_eq!(env["A"], "[let a = 0;]");
     assert_eq!(env["B"], "[let b = 1;]");
+  }
+
+  #[test]
+  fn test_ellipsis_probe_with_prior_bindings() {
+    // Prior bindings (`$F`, `$$$ARGS`) promote the live env to `Cow::Owned`
+    // before entering `$$$A`. Failed probes of `let $P = g()` must remain
+    // isolated and must not leak `$P = a` into the live env.
+    let env = test_match(
+      "function $F($$$ARGS) {\n  $$$A\n  let $P = g()\n  let $Q = h()\n  $$$B\n}",
+      "function run(x, y) { let a = 0; let p = g(); let q = h(); let b = 1; }",
+    );
+    assert_eq!(env["F"], "run");
+    assert_eq!(env["ARGS"], "[x, ,, y]");
+    assert_eq!(env["P"], "p");
+    assert_eq!(env["Q"], "q");
+    assert_eq!(env["A"], "[let a = 0;]");
+    assert_eq!(env["B"], "[let b = 1;]");
+  }
+
+  #[test]
+  fn test_ellipsis_probe_repeated_and_nested_metavars() {
+    let env = test_match("$F($X, $$$A, $X)", "foo(a, b, c, a)");
+    assert_eq!(env["F"], "foo");
+    assert_eq!(env["X"], "a");
+    assert_eq!(env["A"], "[b, ,, c]");
+    test_non_match("$F($X, $$$A, $X)", "foo(a, b, c, d)");
+
+    // The second $X must see the first capture from the same probe.
+    let env = test_match("f($$$A, pair($X, $X))", "f(pair(a, b), pair(c, c))");
+    assert_eq!(env["A"], "[pair(a, b)]");
+    assert_eq!(env["X"], "c");
+
+    let env = test_match(
+      "function $F($$$A) {\n  $$$B\n  $F($$$C);\n  $$$D\n}",
+      "function recur(x) { other(1); recur(2); tail(3); }",
+    );
+    assert_eq!(env["F"], "recur");
+    assert_eq!(env["C"], "[2]");
+    assert_eq!(env["B"], "[other(1);]");
+    assert_eq!(env["D"], "[tail(3);]");
+
+    let env = test_match(
+      "function $F($$$A) {\n  $$$B\n  call($$$A);\n  $$$C\n}",
+      "function foo(x, y) { call(a, b); call(x, y); done(); }",
+    );
+    assert_eq!(env["F"], "foo");
+    assert_eq!(env["A"], "[x, ,, y]");
+    assert_eq!(env["B"], "[call(a, b);]");
+    assert_eq!(env["C"], "[done();]");
+    test_non_match(
+      "function $F($$$A) {\n  $$$B\n  call($$$A);\n  $$$C\n}",
+      "function foo(x, y) { call(a, b); done(); }",
+    );
+
+    let env = test_match(
+      "function $F($$$A) {\n  $$$B\n  let $R = helper($$$H, target);\n  $$$C\n}",
+      "function f(x) { let a = helper(1, 2, miss); let b = helper(3, 4, target); return b; }",
+    );
+    assert_eq!(env["F"], "f");
+    assert_eq!(env["R"], "b");
+    assert_eq!(env["H"], "[3, ,, 4]");
+  }
+
+  #[test]
+  fn test_cow_probe_and_mismatch_stay_borrowed() {
+    let root = Root::str("foo(a, b, c)", Tsx);
+    let call = root.root().child(0).unwrap().child(0).unwrap();
+    let args = call.child(1).unwrap();
+    let node_a = args.child(1).unwrap();
+    let node_b = args.child(3).unwrap();
+    let node_c = args.child(5).unwrap();
+
+    let mut owned = MetaVarEnv::new();
+    owned.insert("X", node_a.clone()).unwrap();
+    owned.insert_multi("M", vec![node_a.clone()]).unwrap();
+
+    // Probing an owned Cow aggregator must borrow rather than deep-clone.
+    let agg: Cow<'_, MetaVarEnv<'_, StrDoc<Tsx>>> = Cow::Owned(owned.clone());
+    let probe = agg.probe();
+    assert!(matches!(probe, Cow::Borrowed(_)));
+    assert_eq!(probe.get_match("X").unwrap().text(), "a");
+
+    // Failed single-var, single-as-multi, and ellipsis-var checks on a borrowed
+    // Cow must return None without promoting the Cow to Owned.
+    let mut borrowed = Cow::Borrowed(&owned);
+    assert!(
+      match_leaf_meta_var(
+        &MetaVariable::Capture("X".into(), true),
+        &node_b,
+        &mut borrowed
+      )
+      .is_none()
+    );
+    assert!(matches!(borrowed, Cow::Borrowed(_)));
+
+    assert!(
+      match_leaf_meta_var(
+        &MetaVariable::MultiCapture("M".into()),
+        &node_b,
+        &mut borrowed
+      )
+      .is_none()
+    );
+    assert!(matches!(borrowed, Cow::Borrowed(_)));
+
+    assert!(
+      borrowed
+        .match_ellipsis(Some("M"), vec![node_b.clone(), node_c.clone()], 0)
+        .is_none()
+    );
+    assert!(matches!(borrowed, Cow::Borrowed(_)));
+
+    // Consistent bindings still promote and succeed.
+    assert!(
+      match_leaf_meta_var(
+        &MetaVariable::Capture("X".into(), true),
+        &node_a,
+        &mut borrowed
+      )
+      .is_some()
+    );
+    assert!(matches!(borrowed, Cow::Owned(_)));
+
+    let mut borrowed_multi = Cow::Borrowed(&owned);
+    assert!(
+      match_leaf_meta_var(
+        &MetaVariable::MultiCapture("M".into()),
+        &node_a,
+        &mut borrowed_multi
+      )
+      .is_some()
+    );
+    assert!(matches!(borrowed_multi, Cow::Owned(_)));
+
+    let mut borrowed_ellipsis = Cow::Borrowed(&owned);
+    assert!(
+      borrowed_ellipsis
+        .match_ellipsis(Some("M"), vec![node_a.clone()], 0)
+        .is_some()
+    );
+    assert!(matches!(borrowed_ellipsis, Cow::Owned(_)));
+  }
+
+  #[test]
+  fn test_compute_end_probe_isolation() {
+    let src = "function foo(a, b) { let x = 1; return x; } /* trailing */";
+    let end = test_end("function $F($$$A) {\n  $$$B\n  return $R;\n}", src);
+    assert_eq!(end, Some(43));
   }
 }

@@ -125,7 +125,7 @@ fn may_match_ellipsis_impl<'p, 't: 'p, D: Doc>(
   agg: &mut impl Aggregator<'t, D>,
   strictness: &MatchStrictness,
 ) -> Option<ControlFlow> {
-  let Some(curr_node) = goal_children.peek() else {
+  let Some(&curr_node) = goal_children.peek() else {
     // in rare case, an internal node's children is empty
     // see https://github.com/ast-grep/ast-grep/issues/1688
     return Some(ControlFlow::Return);
@@ -137,7 +137,7 @@ fn may_match_ellipsis_impl<'p, 't: 'p, D: Doc>(
   goal_children.next();
   // goal has all matched
   if goal_children.peek().is_none() {
-    match_ellipsis(agg, &optional_name, matched, cand_children, 0)?;
+    match_ellipsis(agg, optional_name, matched, cand_children, 0)?;
     return Some(ControlFlow::Return);
   }
   // skip trivial nodes in goal after ellipsis
@@ -148,7 +148,7 @@ fn may_match_ellipsis_impl<'p, 't: 'p, D: Doc>(
     if goal_children.peek().is_none() {
       match_ellipsis(
         agg,
-        &optional_name,
+        optional_name,
         matched,
         cand_children,
         skipped_anonymous,
@@ -162,7 +162,7 @@ fn may_match_ellipsis_impl<'p, 't: 'p, D: Doc>(
     cand_children.peek()?;
     match_ellipsis(
       agg,
-      &optional_name,
+      optional_name,
       matched,
       std::iter::empty(),
       skipped_anonymous,
@@ -170,26 +170,28 @@ fn may_match_ellipsis_impl<'p, 't: 'p, D: Doc>(
     return Some(ControlFlow::Continue);
   }
   loop {
-    // Probe the next goal against a cloned aggregator to find the ellipsis end.
-    // This prevents failed metavar probes from leaking bindings into the real env.
-    // Leaking them would make a later, genuine bind of the same metavar conflict and fail
-    // Note the match_node_impl here matches the peek nodes, the real consumption and
-    // env write will be done in `match_single_node_while_skip_trivial`
+    // Probe each sibling in isolation to find the end of the ellipsis.
+    // A `Cow` probe borrows the environment until it records a capture.
+    // That first write clones the `MetaVarEnv` even if a later check fails.
+    // `match_single_node_while_skip_trivial` records the actual bindings.
     // See https://github.com/ast-grep/ast-grep/pull/2670
-    let mut probe = agg.clone();
-    if matches!(
-      match_node_impl(
-        goal_children.peek().unwrap(),
-        cand_children.peek().unwrap(),
-        &mut probe,
-        strictness,
-      ),
-      MatchOneNode::MatchedBoth
-    ) {
+    let matched_next = {
+      let mut probe = agg.probe();
+      matches!(
+        match_node_impl(
+          goal_children.peek().unwrap(),
+          cand_children.peek().unwrap(),
+          &mut probe,
+          strictness,
+        ),
+        MatchOneNode::MatchedBoth
+      )
+    };
+    if matched_next {
       // found match non Ellipsis,
       match_ellipsis(
         agg,
-        &optional_name,
+        optional_name,
         matched,
         std::iter::empty(),
         skipped_anonymous,
@@ -243,26 +245,26 @@ fn match_single_node_while_skip_trivial<'p, 't: 'p, D: Doc>(
 
 /// Returns Ok if ellipsis pattern is found. If the ellipsis is named, returns it name.
 /// If the ellipsis is unnamed, returns None. If it is not ellipsis node, returns Err.
-fn try_get_ellipsis_mode(node: &PatternNode) -> Result<Option<String>, ()> {
+fn try_get_ellipsis_mode(node: &PatternNode) -> Result<Option<&str>, ()> {
   let PatternNode::MetaVar { meta_var, .. } = node else {
     return Err(());
   };
   match meta_var {
     MetaVariable::Multiple => Ok(None),
-    MetaVariable::MultiCapture(n) => Ok(Some(n.into())),
+    MetaVariable::MultiCapture(n) => Ok(Some(n.as_str())),
     _ => Err(()),
   }
 }
 
 fn match_ellipsis<'t, D: Doc>(
   agg: &mut impl Aggregator<'t, D>,
-  optional_name: &Option<String>,
+  optional_name: Option<&str>,
   mut matched: Vec<Node<'t, D>>,
   cand_children: impl Iterator<Item = Node<'t, D>>,
   skipped_anonymous: usize,
 ) -> Option<()> {
   matched.extend(cand_children);
-  agg.match_ellipsis(optional_name.as_deref(), matched, skipped_anonymous)?;
+  agg.match_ellipsis(optional_name, matched, skipped_anonymous)?;
   Some(())
 }
 
