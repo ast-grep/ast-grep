@@ -151,19 +151,31 @@ role: member
 parentRuleIds: [java-interface, java-enum, java-class, java-record]
 symbolType: field
 rule:
-  all:
+  any:
+    # Keep the whole declaration for a single field's signature.
     - kind: field_declaration
-    - has:
-        field: declarator
+      not:
         has:
+          regex: '^,$'
+      has:
+        field: declarator
+        has: &field_name
           field: name
           pattern: $NAME
+    - kind: variable_declarator
+      inside:
+        kind: field_declaration
+      has: *field_name
 name: $NAME
 isPublic:
-  has:
-    kind: modifiers
-    has:
-      pattern: public
+  any:
+    - &public_field
+      kind: field_declaration
+      has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside: *public_field
 ---
 id: java-module
 language: Java
