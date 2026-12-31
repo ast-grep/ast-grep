@@ -2343,9 +2343,9 @@ dependencies = [
 
 [[package]]
 name = "tree-sitter-hcl"
-version = "1.1.0"
+version = "2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5a7b2cc3d7121553b84309fab9d11b3ff3d420403eef9ae50f9fd1cd9d9cf012"
+checksum = "46eb1b1b477dd7812c2277817d90e846072b46c115a0acc69f962a74c670b670"
 dependencies = [
  "cc",
  "tree-sitter-language",
