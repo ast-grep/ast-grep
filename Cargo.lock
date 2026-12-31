@@ -141,7 +141,7 @@ dependencies = [
  "serde-sarif",
  "serde_json",
  "similar",
- "smallvec",
+ "smallvec 2.0.0",
  "tempfile",
  "termimad",
  "terminal-light",
@@ -922,7 +922,7 @@ version = "3.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0c0c9c8d86604ffb2ea33fd74af1c56902afeabd6570996f27088cd56cbcdaec"
 dependencies = [
- "smallvec",
+ "smallvec 1.16.8",
 ]
 
 [[package]]
@@ -1320,7 +1320,7 @@ dependencies = [
  "cfg-if",
  "libc",
  "redox_syscall",
- "smallvec",
+ "smallvec 1.16.8",
  "windows-link",
 ]
 
@@ -1681,7 +1681,7 @@ dependencies = [
  "nohash-hasher",
  "num-traits",
  "serde_core",
- "smallvec",
+ "smallvec 1.16.8",
  "zmij",
 ]
 
@@ -1854,6 +1854,12 @@ name = "smallvec"
 version = "1.16.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b6aa7f1a21ff270100763253ce249fb77ec7838eb9cf1607f9ce5c900478484e"
+
+[[package]]
+name = "smallvec"
+version = "2.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "67e30a71d94fb456138fe66a47afec4a944113e0ae911e6f58237c089ed39915"
 
 [[package]]
 name = "streaming-iterator"
@@ -2232,7 +2238,7 @@ dependencies = [
  "once_cell",
  "regex-automata",
  "sharded-slab",
- "smallvec",
+ "smallvec 1.16.8",
  "thread_local",
  "tracing",
  "tracing-core",
