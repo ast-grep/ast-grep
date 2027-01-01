@@ -35,6 +35,17 @@ pub trait PrintProcessor<Output>: Send + Sync + 'static {
     rule: &RuleConfig<SgLang>,
   ) -> Result<Output>;
   fn print_matches(&self, matches: Vec<NodeMatch>, path: &Path) -> Result<Output>;
+  /// Same as `print_matches`, but printers can use `matcher` to narrow each match
+  /// to the content it really matched. See `Matcher::get_match_len`.
+  /// By default it ignores `matcher`, so e.g. JSON output keeps reporting the node range.
+  fn print_matches_by(
+    &self,
+    matches: Vec<NodeMatch>,
+    path: &Path,
+    _matcher: &impl Matcher,
+  ) -> Result<Output> {
+    self.print_matches(matches, path)
+  }
   fn print_diffs(&self, diffs: Vec<Diff>, path: &Path) -> Result<Output>;
   fn print_rule_diffs(
     &self,

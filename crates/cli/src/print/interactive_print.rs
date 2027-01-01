@@ -5,6 +5,7 @@ use crate::utils::{self, clear};
 
 use anyhow::{Context, Result};
 use ast_grep_config::RuleConfig;
+use ast_grep_core::{Matcher, matcher::MatchAll};
 use codespan_reporting::files::SimpleFile;
 use codespan_reporting::term::termcolor::{Buffer, StandardStream};
 use smallvec::{SmallVec, smallvec};
@@ -236,11 +237,21 @@ where
   }
 
   fn print_matches(&self, matches: Vec<NodeMatch>, path: &Path) -> Result<Payload<P>> {
+    // MatchAll has no match length, so the inner printer prints whole nodes
+    self.print_matches_by(matches, path, &MatchAll)
+  }
+
+  fn print_matches_by(
+    &self,
+    matches: Vec<NodeMatch>,
+    path: &Path,
+    matcher: &impl Matcher,
+  ) -> Result<Payload<P>> {
     let Some(first_match) = matches.first() else {
       return Ok(InteractivePayload::Nothing);
     };
     let first_line = first_match.start_pos().line();
-    let inner = self.inner.print_matches(matches, path)?;
+    let inner = self.inner.print_matches_by(matches, path, matcher)?;
     let highlights = Highlights {
       inner,
       first_line,
@@ -491,6 +502,34 @@ language: TypeScript
     assert!(err.to_string().contains("File changed"));
     assert_eq!(std::fs::read_to_string(&path)?, saved);
     Ok(())
+  }
+
+  #[test]
+  fn test_print_matches_by_forwards_matcher() {
+    use super::super::Heading;
+    use ast_grep_core::Pattern;
+    use ast_grep_language::LanguageExt;
+    use codespan_reporting::term::termcolor::ColorChoice;
+    let lang = SgLang::from(SupportLang::Cpp);
+    let grep = lang.ast_grep("struct A: B {\n  // body\n};");
+    let pattern = Pattern::new("struct $A: $B", lang);
+    let inner = ColoredPrinter::new(Buffer::no_color())
+      .color(ColorChoice::Never)
+      .heading(Heading::Never);
+    let processor = InteractiveProcessor::<ColoredPrinter<Buffer>> {
+      inner: inner.get_processor(),
+    };
+    let text = |payload: InteractivePayload<Buffer>| match payload {
+      InteractivePayload::Highlights(h) => String::from_utf8(h.inner.into_inner()).unwrap(),
+      _ => panic!("should print highlights"),
+    };
+    let matches = grep.root().find_all(&pattern).collect();
+    let payload = processor.print_matches_by(matches, Path::new("a.cpp"), &pattern);
+    assert_eq!(text(payload.unwrap()), "a.cpp:1:struct A: B {\n");
+    let matches = grep.root().find_all(&pattern).collect();
+    let payload = processor.print_matches(matches, Path::new("a.cpp"));
+    let expected = "a.cpp:1:struct A: B {\na.cpp:2:  // body\na.cpp:3:};\n";
+    assert_eq!(text(payload.unwrap()), expected);
   }
 
   #[test]

@@ -494,6 +494,60 @@ fn test_trace_default_project() -> Result<()> {
 }
 
 #[test]
+fn test_print_pattern_match_end() -> Result<()> {
+  let src = "struct A: B {\n  // body\n};\n";
+  let dir = create_test_files([("a.cpp", src)])?;
+  let expected = "a.cpp:1:struct A: B {\n";
+  let pattern = "struct $A: $B";
+  for args in [vec!["-p", pattern], vec!["-p", pattern, "-l", "cpp"]] {
+    Command::new(cargo_bin!())
+      .current_dir(dir.path())
+      .args(args)
+      .args(["--heading", "never"])
+      .assert()
+      .success()
+      .stdout(expected);
+  }
+  Command::new(cargo_bin!())
+    .args(["-p", pattern, "-l", "cpp", "--stdin", "--heading", "never"])
+    .write_stdin(src)
+    .assert()
+    .success()
+    .stdout("STDIN:1:struct A: B {\n");
+  Ok(())
+}
+
+#[test]
+fn test_print_pattern_match_end_repeated_metavar_after_ellipsis() -> Result<()> {
+  let src = "struct X: Y,\n  X {\n  // body\n};\n";
+  let dir = create_test_files([("a.cpp", src)])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["-p", "struct $A: $$$B, $A", "--heading", "never"])
+    .assert()
+    .success()
+    .stdout("a.cpp:1:struct X: Y,\na.cpp:2:  X {\n");
+  Ok(())
+}
+
+#[test]
+fn test_rewrite_preserves_statement_terminator() -> Result<()> {
+  let src = "function f(x) { if (x) return 1; else return 2; }\n";
+  let dir = create_test_files([("a.js", src)])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["-p", "return 1", "-r", "return 3;", "-U"])
+    .assert()
+    .success();
+  let written = std::fs::read_to_string(dir.path().join("a.js"))?;
+  assert_eq!(
+    written,
+    "function f(x) { if (x) return 3; else return 2; }\n"
+  );
+  Ok(())
+}
+
+#[test]
 fn test_trace_project() -> Result<()> {
   let dir = create_test_files([("not.yml", "ruleDirs: []")])?;
   Command::new(cargo_bin!())

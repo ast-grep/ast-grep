@@ -450,9 +450,12 @@ impl Matcher for Pattern {
   }
 
   fn get_match_len<D: Doc>(&self, node: Node<'_, D>) -> Option<usize> {
-    let start = node.range().start;
+    let range = node.range();
     let end = match_end_non_recursive(self, node)?;
-    Some(end - start)
+    if end > range.end {
+      return None;
+    }
+    end.checked_sub(range.start)
   }
 }
 impl std::fmt::Debug for PatternNode {

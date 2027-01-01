@@ -3,7 +3,7 @@ use crate::lang::SgLang;
 use crate::utils::DiffStyles;
 use anyhow::Result;
 use ast_grep_config::{RuleConfig, Severity};
-use ast_grep_core::Doc;
+use ast_grep_core::{Doc, Matcher, matcher::MatchAll};
 use clap::ValueEnum;
 use codespan_reporting::diagnostic::{self, Diagnostic, Label};
 use codespan_reporting::files::SimpleFile;
@@ -187,6 +187,18 @@ impl ColoredProcessor {
   }
 }
 
+/// The end offset of the content `matcher` really matched, which can exclude
+/// trailing nodes like comments or a body not in the pattern.
+/// Falls back to the node end if the matcher reports a length out of the node.
+fn match_end(nm: &NodeMatch, matcher: &impl Matcher) -> usize {
+  let range = nm.range();
+  matcher
+    .get_match_len(nm.get_node().clone())
+    .and_then(|len| range.start.checked_add(len))
+    .filter(|&end| end <= range.end)
+    .unwrap_or(range.end)
+}
+
 fn sg_label_to_code_span_label(label: ast_grep_config::Label<impl Doc>) -> Label<()> {
   let ret = match label.style {
     ast_grep_config::LabelStyle::Primary => Label::primary((), label.range()),
@@ -234,6 +246,23 @@ impl PrintProcessor<Buffer> for ColoredProcessor {
   }
 
   fn print_matches(&self, matches: Vec<NodeMatch>, path: &Path) -> Result<Buffer> {
+    // MatchAll has no match length so every match ends at its node end
+    self.print_matches_by(matches, path, &MatchAll)
+  }
+
+  fn print_matches_by(
+    &self,
+    matches: Vec<NodeMatch>,
+    path: &Path,
+    matcher: &impl Matcher,
+  ) -> Result<Buffer> {
+    let matches = matches
+      .into_iter()
+      .map(|nm| {
+        let end = match_end(&nm, matcher);
+        (nm, end)
+      })
+      .collect();
     if self.heading.should_print() {
       print_matches_with_heading(matches, path, self)
     } else {
@@ -324,7 +353,7 @@ fn print_rule_title<W: WriteColor>(
 }
 
 fn print_matches_with_heading(
-  matches: Vec<NodeMatch>,
+  matches: Vec<(NodeMatch, usize)>,
   path: &Path,
   printer: &ColoredProcessor,
 ) -> Result<Buffer> {
@@ -334,24 +363,24 @@ fn print_matches_with_heading(
   let mut buffer = create_buffer(printer.color);
   let writer = &mut buffer;
   styles.print_prelude(path, writer)?;
-  let Some(first_match) = matches.next() else {
+  let Some((first_match, first_end)) = matches.next() else {
     return Ok(buffer);
   };
   let source = first_match.root().get_text();
 
-  let mut merger = MatchMerger::new(&first_match, printer.context);
+  let mut merger = MatchMerger::new(&first_match, first_end, printer.context);
 
-  let display = merger.display(&first_match);
+  let display = merger.display(&first_match, first_end);
   let mut ret = display.leading.to_string();
   styles.push_matched_to_ret(&mut ret, &display.matched)?;
 
-  for nm in matches {
+  for (nm, end) in matches {
     if merger.check_overlapping(&nm) {
       continue;
     }
-    let display = merger.display(&nm);
+    let display = merger.display(&nm, end);
     // merge adjacent matches
-    if let Some(last_end_offset) = merger.merge_adjacent(&nm) {
+    if let Some(last_end_offset) = merger.merge_adjacent(&nm, end, &display) {
       ret.push_str(&source[last_end_offset..nm.range().start]);
       styles.push_matched_to_ret(&mut ret, &display.matched)?;
       continue;
@@ -362,7 +391,7 @@ fn print_matches_with_heading(
     if context_span > 0 {
       writeln!(writer, "{:╴>width$}┤", "")?; // make separation
     }
-    merger.conclude_match(&nm);
+    merger.conclude_match(&nm, end, &display);
     ret = display.leading.to_string();
     styles.push_matched_to_ret(&mut ret, &display.matched)?;
   }
@@ -374,7 +403,7 @@ fn print_matches_with_heading(
 }
 
 fn print_matches_with_prefix(
-  matches: Vec<NodeMatch>,
+  matches: Vec<(NodeMatch, usize)>,
   path: &Path,
   printer: &ColoredProcessor,
 ) -> Result<Buffer> {
@@ -384,22 +413,22 @@ fn print_matches_with_prefix(
   let mut buffer = create_buffer(printer.color);
   let writer = &mut buffer;
   let path = path.display();
-  let Some(first_match) = matches.next() else {
+  let Some((first_match, first_end)) = matches.next() else {
     return Ok(buffer);
   };
   let source = first_match.root().get_text();
 
-  let mut merger = MatchMerger::new(&first_match, printer.context);
-  let display = merger.display(&first_match);
+  let mut merger = MatchMerger::new(&first_match, first_end, printer.context);
+  let display = merger.display(&first_match, first_end);
   let mut ret = display.leading.to_string();
   styles.push_matched_to_ret(&mut ret, &display.matched)?;
-  for nm in matches {
+  for (nm, end) in matches {
     if merger.check_overlapping(&nm) {
       continue;
     }
-    let display = merger.display(&nm);
+    let display = merger.display(&nm, end);
     // merge adjacent matches
-    if let Some(last_end_offset) = merger.merge_adjacent(&nm) {
+    if let Some(last_end_offset) = merger.merge_adjacent(&nm, end, &display) {
       ret.push_str(&source[last_end_offset..nm.range().start]);
       styles.push_matched_to_ret(&mut ret, &display.matched)?;
       continue;
@@ -412,7 +441,7 @@ fn print_matches_with_prefix(
     if context_span > 0 {
       writeln!(writer, "--")?; // make separation
     }
-    merger.conclude_match(&nm);
+    merger.conclude_match(&nm, end, &display);
     ret = display.leading.to_string();
     styles.push_matched_to_ret(&mut ret, &display.matched)?;
   }
