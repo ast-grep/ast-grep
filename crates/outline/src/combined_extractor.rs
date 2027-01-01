@@ -18,7 +18,9 @@ use ast_grep_core::{
 };
 use std::collections::HashMap;
 
-use crate::extractor::{ItemExtractor, MemberExtractor, OutlineRuleError, SerializableOutlineRule};
+use crate::extractor::{
+  ItemExtractor, MemberExtractor, OutlineRuleError, OutlineStopBy, SerializableOutlineRule,
+};
 use crate::model::{OutlineItem, OutlineMember, SymbolType};
 use crate::options::OutlineExtractorOptions;
 
@@ -31,8 +33,11 @@ pub struct CombinedExtractors<L: Language> {
   item_extractors: Vec<ItemExtractor<L>>,
   /// Dense node-kind index into `item_extractors`; shared across the whole file.
   item_kind_index: Vec<Vec<usize>>,
+  /// True when every retained item rule is `stopBy: immediate`, so unmatched
+  /// direct children of the root can prune their subtrees.
+  items_immediate_only: bool,
   /// Filtered items still delimit scopes, but need no templates or member extraction.
-  scopes: Vec<(SymbolType, RuleConfig<L>)>,
+  scopes: Vec<(SymbolType, OutlineStopBy, RuleConfig<L>)>,
   scope_kind_index: Vec<Vec<usize>>,
   /// Member extractors parsed once and referenced by parent-scoped groups below.
   member_extractors: Vec<MemberExtractor<L>>,
@@ -49,10 +54,11 @@ struct ScopedMemberExtractors<'a, L: Language> {
   index: &'a MemberExtractorIndex,
 }
 
-#[derive(Default)]
 struct MemberExtractorIndex {
   /// Sparse node-kind index into `member_extractors` for scoped member traversal.
   kind_mapping: HashMap<u16, Vec<usize>>,
+  /// True when every member rule for this parent is `stopBy: immediate`.
+  immediate_only: bool,
 }
 
 impl<L: Language> CombinedExtractors<L> {
@@ -79,8 +85,9 @@ impl<L: Language> CombinedExtractors<L> {
       if !options.retain_rule(&extractor) {
         if let SerializableOutlineRule::Item(item) = extractor {
           let kind = item.common.symbol_type;
+          let stop_by = item.common.stop_by;
           let rule = RuleConfig::try_from(item.common.into_rule_config(), globals)?;
-          scopes.push((kind, rule));
+          scopes.push((kind, stop_by, rule));
         }
         continue;
       }
@@ -97,9 +104,13 @@ impl<L: Language> CombinedExtractors<L> {
         }
       }
     }
+    let items_immediate_only = item_extractors
+      .iter()
+      .all(|item| item.common.stop_by == OutlineStopBy::Immediate);
     Ok(Self {
       item_kind_index: item_kind_index(item_extractors.iter().map(|item| &item.common.rule)),
-      scope_kind_index: item_kind_index(scopes.iter().map(|(_, rule)| rule)),
+      items_immediate_only,
+      scope_kind_index: item_kind_index(scopes.iter().map(|(_, _, rule)| rule)),
       member_index_by_parent: member_index_by_parent(&member_extractors),
       item_extractors,
       scopes,
@@ -131,6 +142,7 @@ impl<L: Language> CombinedExtractors<L> {
   fn matching_scope_types<'a, 'tree>(
     &'a self,
     node: &'a Node<'tree, StrDoc<L>>,
+    is_direct_child: bool,
   ) -> impl Iterator<Item = SymbolType> + 'a
   where
     L: LanguageExt,
@@ -140,8 +152,11 @@ impl<L: Language> CombinedExtractors<L> {
       .get(node.kind_id() as usize)
       .into_iter()
       .flatten()
-      .filter_map(|&idx| {
-        let (symbol, rule) = &self.scopes[idx];
+      .filter_map(move |&idx| {
+        let (symbol, stop_by, rule) = &self.scopes[idx];
+        if *stop_by == OutlineStopBy::Immediate && !is_direct_child {
+          return None;
+        }
         node.matches(&rule.matcher).then_some(*symbol)
       })
   }
@@ -153,11 +168,38 @@ impl<L: Language> CombinedExtractors<L> {
   where
     L: LanguageExt,
   {
+    self.iter_items(root)
+  }
+
+  #[cfg(test)]
+  pub(crate) fn is_items_immediate_only(&self) -> bool {
+    self.items_immediate_only
+  }
+
+  #[cfg(test)]
+  pub(crate) fn visited_node_count(&self, root: Node<'_, StrDoc<L>>) -> usize
+  where
+    L: LanguageExt,
+  {
+    let mut iter = self.iter_items(root);
+    iter.by_ref().for_each(drop);
+    iter.visited_nodes
+  }
+
+  fn iter_items<'a, 'tree>(&'a self, root: Node<'tree, StrDoc<L>>) -> OutlineItemIter<'a, 'tree, L>
+  where
+    L: LanguageExt,
+  {
+    let traversal = Prune::new(&root);
+    let root_subtree = traversal.current_subtree();
     OutlineItemIter {
       combined: self,
-      traversal: Prune::new(&root),
+      traversal,
+      root_subtree,
       filtered_parent: None,
       hidden_types: Vec::new(),
+      #[cfg(test)]
+      visited_nodes: 0,
     }
   }
 
@@ -165,11 +207,15 @@ impl<L: Language> CombinedExtractors<L> {
     &self,
     node: &Node<'tree, StrDoc<L>>,
     hidden_types: &[SymbolType],
+    is_direct_child: bool,
   ) -> Option<(&ItemExtractor<L>, NodeMatch<'tree, StrDoc<L>>)>
   where
     L: LanguageExt,
   {
     for extractor in self.item_extractors_for_kind(node.kind_id()) {
+      if extractor.common.stop_by == OutlineStopBy::Immediate && !is_direct_child {
+        continue;
+      }
       if hidden_types.contains(&extractor.common.symbol_type) {
         continue;
       }
@@ -193,11 +239,22 @@ impl<'a, L: Language> ScopedMemberExtractors<'a, L> {
       .map(|&idx| &self.extractors[idx])
   }
 
-  fn extract_member<'tree>(&self, node: &Node<'tree, StrDoc<L>>) -> Option<OutlineMember<'tree>>
+  fn is_immediate_only(&self) -> bool {
+    self.index.immediate_only
+  }
+
+  fn extract_member<'tree>(
+    &self,
+    node: &Node<'tree, StrDoc<L>>,
+    is_direct_child: bool,
+  ) -> Option<OutlineMember<'tree>>
   where
     L: LanguageExt,
   {
     for extractor in self.extractors_for_kind(node.kind_id()) {
+      if extractor.common.stop_by == OutlineStopBy::Immediate && !is_direct_child {
+        continue;
+      }
       if let Some(matched) = extractor.match_node(node) {
         return Some(extractor.extract(&matched));
       }
@@ -209,16 +266,26 @@ impl<'a, L: Language> ScopedMemberExtractors<'a, L> {
 struct OutlineItemIter<'a, 'tree, L: LanguageExt> {
   combined: &'a CombinedExtractors<L>,
   traversal: Prune<'tree, L>,
+  root_subtree: PruneSubtree<'tree>,
   filtered_parent: Option<PruneSubtree<'tree>>,
   hidden_types: Vec<SymbolType>,
+  #[cfg(test)]
+  visited_nodes: usize,
 }
 
 impl<'a, 'tree, L: LanguageExt> Iterator for OutlineItemIter<'a, 'tree, L> {
   type Item = OutlineItem<'tree>;
 
   fn next(&mut self) -> Option<Self::Item> {
+    if self.combined.item_extractors.is_empty() {
+      return None;
+    }
     loop {
       let node = self.traversal.current_node()?;
+      #[cfg(test)]
+      {
+        self.visited_nodes += 1;
+      }
       if let Some(item) = self.visit_current_node(node) {
         return Some(item);
       }
@@ -230,6 +297,7 @@ impl<'a, 'tree, L: LanguageExt> OutlineItemIter<'a, 'tree, L> {
   fn visit_current_node(&mut self, node: Node<'tree, StrDoc<L>>) -> Option<OutlineItem<'tree>> {
     let combined = self.combined;
     let item_subtree = self.traversal.current_subtree();
+    let is_direct_child = self.traversal.is_direct_child_of(self.root_subtree);
     if self
       .filtered_parent
       .is_some_and(|parent| self.traversal.has_left_subtree(parent))
@@ -237,8 +305,10 @@ impl<'a, 'tree, L: LanguageExt> OutlineItemIter<'a, 'tree, L> {
       self.filtered_parent = None;
       self.hidden_types.clear();
     }
-    let Some((extractor, node_match)) = combined.match_item(&node, &self.hidden_types) else {
-      if self.filtered_parent.is_some() {
+    let Some((extractor, node_match)) =
+      combined.match_item(&node, &self.hidden_types, is_direct_child)
+    else {
+      if self.filtered_parent.is_some() || (is_direct_child && combined.items_immediate_only) {
         self.traversal.skip_subtree();
         return None;
       }
@@ -246,7 +316,7 @@ impl<'a, 'tree, L: LanguageExt> OutlineItemIter<'a, 'tree, L> {
       // Only consider direct children, and never re-emit the same symbol as private.
       self
         .hidden_types
-        .extend(combined.matching_scope_types(&node));
+        .extend(combined.matching_scope_types(&node, is_direct_child));
       if !self.hidden_types.is_empty() {
         self.filtered_parent = Some(item_subtree);
       }
@@ -268,12 +338,37 @@ impl<'a, 'tree, L: LanguageExt> OutlineItemIter<'a, 'tree, L> {
       return vec![];
     };
     self.traversal.descend();
-    collect_scoped_members(
-      &mut self.traversal,
-      member_extractors,
-      &self.combined.options,
-      item_subtree,
-    )
+    self.collect_scoped_members(member_extractors, item_subtree)
+  }
+
+  fn collect_scoped_members(
+    &mut self,
+    member_extractors: ScopedMemberExtractors<'a, L>,
+    item_subtree: PruneSubtree<'tree>,
+  ) -> Vec<OutlineMember<'tree>> {
+    let options = &self.combined.options;
+    let mut members = vec![];
+    while let Some(node) = self.traversal.current_node() {
+      if self.traversal.has_left_subtree(item_subtree) {
+        break;
+      }
+      #[cfg(test)]
+      {
+        self.visited_nodes += 1;
+      }
+      let is_direct_child = self.traversal.is_direct_child_of(item_subtree);
+      if let Some(member) = member_extractors.extract_member(&node, is_direct_child) {
+        if options.keep_member(&member) {
+          members.push(member);
+        }
+        self.traversal.skip_subtree();
+      } else if member_extractors.is_immediate_only() {
+        self.traversal.skip_subtree();
+      } else {
+        self.traversal.descend();
+      }
+    }
+    members
   }
 }
 
@@ -312,29 +407,6 @@ fn validate_parent_rule_ids<L>(
   Ok(())
 }
 
-fn collect_scoped_members<'a, 'tree, L: LanguageExt>(
-  traversal: &mut Prune<'tree, L>,
-  member_extractors: ScopedMemberExtractors<'a, L>,
-  options: &OutlineExtractorOptions,
-  item_subtree: PruneSubtree<'tree>,
-) -> Vec<OutlineMember<'tree>> {
-  let mut members = vec![];
-  while let Some(node) = traversal.current_node() {
-    if traversal.has_left_subtree(item_subtree) {
-      break;
-    }
-    if let Some(member) = member_extractors.extract_member(&node) {
-      if options.keep_member(&member) {
-        members.push(member);
-      }
-      traversal.skip_subtree();
-    } else {
-      traversal.descend();
-    }
-  }
-  members
-}
-
 fn push_kind_mapping(mapping: &mut Vec<Vec<usize>>, kind: usize, idx: usize) {
   while mapping.len() <= kind {
     mapping.push(vec![]);
@@ -363,8 +435,15 @@ fn member_index_by_parent<L: Language>(
 ) -> HashMap<String, MemberExtractorIndex> {
   let mut mapping: HashMap<String, MemberExtractorIndex> = HashMap::new();
   for (idx, extractor) in member_extractors.iter().enumerate() {
+    let is_immediate = extractor.common.stop_by == OutlineStopBy::Immediate;
     for parent_id in &extractor.parent_rule_ids {
-      let index = mapping.entry(parent_id.clone()).or_default();
+      let index = mapping
+        .entry(parent_id.clone())
+        .or_insert_with(|| MemberExtractorIndex {
+          kind_mapping: HashMap::new(),
+          immediate_only: true,
+        });
+      index.immediate_only &= is_immediate;
       let kinds = extractor
         .common
         .rule
@@ -858,5 +937,460 @@ function local() {}
     assert_eq!(combined.item_extractors[0].common.rule.id, "ts-import");
     assert_eq!(items.len(), 1);
     assert!(items[0].is_import);
+  }
+
+  #[test]
+  fn immediate_only_item_rules_skip_non_immediate_descendants_and_prune_traversal() {
+    let extractors = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-export-fn
+language: TypeScript
+role: item
+symbolType: function
+stopBy: immediate
+rule:
+  kind: export_statement
+  has:
+    field: declaration
+    kind: function_declaration
+    has:
+      field: name
+      pattern: $NAME
+name: $NAME
+isExported: true
+"#,
+    )
+    .expect("extractors should deserialize");
+    let end_extractors = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-export-fn
+language: TypeScript
+role: item
+symbolType: function
+stopBy: end
+rule:
+  kind: export_statement
+  has:
+    field: declaration
+    kind: function_declaration
+    has:
+      field: name
+      pattern: $NAME
+name: $NAME
+isExported: true
+"#,
+    )
+    .expect("extractors should deserialize");
+
+    let body = (0..120)
+      .map(|i| format!("  const x{i} = foo({i}) + bar({i});"))
+      .collect::<Vec<_>>()
+      .join("\n");
+    let source = format!(
+      "function local() {{\n{body}\n}}\nnamespace Wrap {{\n  export function nested() {{}}\n}}\nexport function top() {{}}\n"
+    );
+    let grep = SupportLang::TypeScript.ast_grep(&source);
+
+    let immediate = CombinedExtractors::try_from(extractors, &Default::default())
+      .expect("immediate rules should compile");
+    let end = CombinedExtractors::try_from(end_extractors, &Default::default())
+      .expect("end rules should compile");
+
+    let mut imm_iter = immediate.iter_items(grep.root());
+    let imm_names = imm_iter
+      .by_ref()
+      .map(|item| item.entry.name.into_owned())
+      .collect::<Vec<_>>();
+    let mut end_iter = end.iter_items(grep.root());
+    let end_names = end_iter
+      .by_ref()
+      .map(|item| item.entry.name.into_owned())
+      .collect::<Vec<_>>();
+
+    assert!(immediate.items_immediate_only);
+    assert!(!end.items_immediate_only);
+    assert_eq!(imm_names, vec!["top"]);
+    assert_eq!(end_names, vec!["nested", "top"]);
+    // Root plus its three direct children (`local`, `Wrap`, `top`), never descending into `local`'s body.
+    assert_eq!(imm_iter.visited_nodes, 4);
+    assert!(
+      imm_iter.visited_nodes * 20 < end_iter.visited_nodes,
+      "immediate-only traversal should prune unmatched subtrees (imm={}, end={})",
+      imm_iter.visited_nodes,
+      end_iter.visited_nodes
+    );
+  }
+
+  #[test]
+  fn mixed_immediate_and_end_item_rules_preserve_precedence_and_deep_matching() {
+    let extractors = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-top-fn-immediate
+language: TypeScript
+role: item
+symbolType: function
+stopBy: immediate
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: top:$NAME
+---
+id: ts-any-fn-end
+language: TypeScript
+role: item
+symbolType: function
+stopBy: end
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: any:$NAME
+"#,
+    )
+    .expect("extractors should deserialize");
+
+    let combined = CombinedExtractors::try_from(extractors, &Default::default())
+      .expect("mixed rules should compile");
+    let grep = SupportLang::TypeScript.ast_grep(
+      r#"
+function outer() {}
+namespace Boxed {
+  function inner() {}
+}
+"#,
+    );
+
+    let names = combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.into_owned())
+      .collect::<Vec<_>>();
+
+    assert!(!combined.items_immediate_only);
+    // At root direct child, the earlier immediate rule keeps precedence; inside namespace,
+    // only the end rule participates.
+    assert_eq!(names, vec!["top:outer", "any:inner"]);
+  }
+
+  #[test]
+  fn option_filtering_activates_immediate_only_item_pruning() {
+    let extractors = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-export-fn
+language: TypeScript
+role: item
+symbolType: function
+stopBy: immediate
+rule:
+  kind: export_statement
+  has:
+    field: declaration
+    kind: function_declaration
+    has:
+      field: name
+      pattern: $NAME
+name: $NAME
+isExported: true
+---
+id: ts-local-fn
+language: TypeScript
+role: item
+symbolType: function
+stopBy: end
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+isExported: false
+"#,
+    )
+    .expect("extractors should deserialize");
+
+    let all = CombinedExtractors::try_from(extractors.clone(), &Default::default())
+      .expect("all rules should compile");
+    let exports_only = CombinedExtractors::try_from_rules(
+      extractors,
+      OutlineExtractorOptions {
+        exported: OutlineFlagFilter::Yes,
+        ..Default::default()
+      },
+      &Default::default(),
+    )
+    .expect("exports rules should compile");
+
+    assert!(!all.items_immediate_only);
+    assert!(exports_only.items_immediate_only);
+
+    let body = (0..100)
+      .map(|i| format!("  const v{i} = {i} + 1;"))
+      .collect::<Vec<_>>()
+      .join("\n");
+    let source = format!("setup(() => {{\n{body}\n}});\nexport function api() {{}}\n");
+    let grep = SupportLang::TypeScript.ast_grep(&source);
+
+    let mut iter = exports_only.iter_items(grep.root());
+    let names = iter
+      .by_ref()
+      .map(|item| item.entry.name.into_owned())
+      .collect::<Vec<_>>();
+    assert_eq!(names, vec!["api"]);
+    // Root + `setup(...)` + `api`; `setup(...)`'s 100-statement callback body is pruned.
+    assert_eq!(iter.visited_nodes, 3);
+    assert!(iter.visited_nodes * 20 < all.visited_node_count(grep.root()));
+  }
+
+  #[test]
+  fn immediate_filtered_scope_blocks_direct_child_only() {
+    let extractors = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-export-fn
+language: TypeScript
+role: item
+symbolType: function
+stopBy: immediate
+rule:
+  kind: export_statement
+  has:
+    field: declaration
+    kind: function_declaration
+    has:
+      field: name
+      pattern: $NAME
+name: $NAME
+isExported: true
+---
+id: ts-private-fn
+language: TypeScript
+role: item
+symbolType: function
+stopBy: end
+rule:
+  kind: function_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+isExported: false
+"#,
+    )
+    .expect("extractors should deserialize");
+
+    let combined = CombinedExtractors::try_from_rules(
+      extractors,
+      OutlineExtractorOptions {
+        exported: OutlineFlagFilter::No,
+        ..Default::default()
+      },
+      &Default::default(),
+    )
+    .expect("private rules should compile");
+    let grep = SupportLang::TypeScript.ast_grep(
+      r#"
+export function topExported() {}
+namespace Wrap {
+  export function nestedExported() {}
+}
+"#,
+    );
+
+    let names = combined
+      .extract(grep.root())
+      .map(|item| item.entry.name.into_owned())
+      .collect::<Vec<_>>();
+    // Depth-1 `export_statement` is scoped out by immediate `ts-export-fn`; depth-3
+    // `export_statement` inside `Wrap` is not scoped out because `ts-export-fn` is immediate.
+    assert_eq!(names, vec!["nestedExported"]);
+  }
+
+  #[test]
+  fn immediate_only_and_mixed_member_rules_scope_to_enclosing_item_and_prune() {
+    let body = (0..100)
+      .map(|i| format!("  fn nested_{i}() {{ let x = {i} + 1; }}"))
+      .collect::<Vec<_>>()
+      .join("\n");
+    let source = format!("mod container {{\n{body}\n}}\n");
+    let grep = SupportLang::Rust.ast_grep(&source);
+
+    let immediate_rules = parse_outline_rules::<SupportLang>(
+      r#"
+id: rs-mod
+language: Rust
+role: item
+symbolType: module
+stopBy: immediate
+rule:
+  kind: mod_item
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+---
+id: rs-mod-name-immediate
+language: Rust
+role: member
+parentRuleIds: [rs-mod]
+symbolType: field
+stopBy: immediate
+rule:
+  kind: identifier
+  pattern: $NAME
+name: direct:$NAME
+"#,
+    )
+    .expect("immediate member rules should deserialize");
+    let mixed_rules = parse_outline_rules::<SupportLang>(
+      r#"
+id: rs-mod
+language: Rust
+role: item
+symbolType: module
+stopBy: immediate
+rule:
+  kind: mod_item
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+---
+id: rs-mod-name-immediate
+language: Rust
+role: member
+parentRuleIds: [rs-mod]
+symbolType: field
+stopBy: immediate
+rule:
+  kind: identifier
+  pattern: $NAME
+name: direct:$NAME
+isPublic: true
+---
+id: rs-mod-fn-end
+language: Rust
+role: member
+parentRuleIds: [rs-mod]
+symbolType: function
+stopBy: end
+rule:
+  kind: function_item
+  has:
+    field: name
+    pattern: $NAME
+name: deep:$NAME
+isPublic: false
+"#,
+    )
+    .expect("mixed member rules should deserialize");
+
+    let imm_combined = CombinedExtractors::try_from(immediate_rules, &Default::default())
+      .expect("immediate member rules should compile");
+    let mixed_combined = CombinedExtractors::try_from(mixed_rules.clone(), &Default::default())
+      .expect("mixed member rules should compile");
+    let public_member_only = CombinedExtractors::try_from_rules(
+      mixed_rules,
+      OutlineExtractorOptions {
+        members: Some(crate::options::OutlineMemberOptions {
+          public: OutlineFlagFilter::Yes,
+          ..Default::default()
+        }),
+        ..Default::default()
+      },
+      &Default::default(),
+    )
+    .expect("filtered member rules should compile");
+
+    assert!(
+      imm_combined
+        .member_scope_for("rs-mod")
+        .expect("rs-mod scope")
+        .is_immediate_only()
+    );
+    assert!(
+      !mixed_combined
+        .member_scope_for("rs-mod")
+        .expect("rs-mod scope")
+        .is_immediate_only()
+    );
+    assert!(
+      public_member_only
+        .member_scope_for("rs-mod")
+        .expect("rs-mod scope")
+        .is_immediate_only()
+    );
+
+    let mut imm_iter = imm_combined.iter_items(grep.root());
+    let imm_items = imm_iter.by_ref().collect::<Vec<_>>();
+    let imm_members = imm_items[0]
+      .members
+      .iter()
+      .map(|m| m.entry.name.as_ref())
+      .collect::<Vec<_>>();
+    assert_eq!(imm_members, vec!["direct:container"]);
+    // Root + `mod_item` + direct children (`mod`, `identifier`, `declaration_list`), never descending into `declaration_list`.
+    assert_eq!(imm_iter.visited_nodes, 5);
+
+    let mut pub_iter = public_member_only.iter_items(grep.root());
+    let pub_items = pub_iter.by_ref().collect::<Vec<_>>();
+    assert_eq!(pub_items[0].members.len(), 1);
+    assert_eq!(
+      pub_items[0].members[0].entry.name.as_ref(),
+      "direct:container"
+    );
+    assert_eq!(pub_iter.visited_nodes, 5);
+
+    let mut mixed_iter = mixed_combined.iter_items(grep.root());
+    let mixed_items = mixed_iter.by_ref().collect::<Vec<_>>();
+    assert_eq!(mixed_items[0].members.len(), 101);
+    assert_eq!(
+      mixed_items[0].members[0].entry.name.as_ref(),
+      "direct:container"
+    );
+    assert_eq!(
+      mixed_items[0].members[1].entry.name.as_ref(),
+      "deep:nested_0"
+    );
+    // Immediate identifier rule must not match identifiers inside declaration_list.
+    assert!(
+      !mixed_items[0]
+        .members
+        .iter()
+        .skip(1)
+        .any(|m| m.entry.name.starts_with("direct:"))
+    );
+    assert!(imm_iter.visited_nodes * 20 < mixed_iter.visited_nodes);
+
+    // Leaf matched item (no children) with immediate-only member scope still advances to next sibling.
+    let leaf_rules = parse_outline_rules::<SupportLang>(
+      r#"
+id: ts-semi
+language: TypeScript
+role: item
+symbolType: constant
+stopBy: immediate
+rule:
+  kind: empty_statement
+name: semi
+---
+id: ts-semi-member
+language: TypeScript
+role: member
+parentRuleIds: [ts-semi]
+symbolType: field
+stopBy: immediate
+rule:
+  kind: identifier
+name: id
+"#,
+    )
+    .expect("leaf rules should deserialize");
+    let leaf_combined =
+      CombinedExtractors::try_from(leaf_rules, &Default::default()).expect("leaf rules compile");
+    let leaf_grep = SupportLang::TypeScript.ast_grep(";;");
+    let leaf_items = leaf_combined.extract(leaf_grep.root()).collect::<Vec<_>>();
+    assert_eq!(leaf_items.len(), 2);
+    assert!(leaf_items.iter().all(|item| item.members.is_empty()));
   }
 }

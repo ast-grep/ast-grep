@@ -2,6 +2,7 @@ id: ts-import
 language: TypeScript
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: import_statement
   has:
@@ -15,6 +16,7 @@ id: ts-export-from
 language: TypeScript
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -28,6 +30,7 @@ id: ts-export-list
 language: TypeScript
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   pattern: 'export { $$$SPECIFIERS };'
 name: exports
@@ -38,6 +41,7 @@ id: ts-export-namespace
 language: TypeScript
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -57,35 +61,39 @@ rule:
 name: $NAME
 isExported: true
 ---
+id: ts-ambient-namespace
+language: TypeScript
+role: item
+symbolType: module
+stopBy: immediate
+rule:
+  kind: ambient_declaration
+  has:
+    kind: internal_module
+    stopBy: neighbor
+    has:
+      field: name
+      pattern: $NAME
+name: $NAME
+isExported: true
+---
 id: ts-namespace
 language: TypeScript
 role: item
 symbolType: module
 rule:
-  any:
-    - kind: internal_module
-      has:
-        field: name
-        pattern: $NAME
-    - kind: ambient_declaration
-      has:
-        kind: internal_module
-        stopBy: neighbor
-        has:
-          field: name
-          pattern: $NAME
+  kind: internal_module
+  has:
+    field: name
+    pattern: $NAME
 name: $NAME
-isExported:
-  any:
-    - kind: ambient_declaration
-    - inside:
-        kind: export_statement
-        stopBy: neighbor
+isExported: false
 ---
 id: ts-export-ambient-module
 language: TypeScript
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -107,6 +115,7 @@ id: ts-ambient-module
 language: TypeScript
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: ambient_declaration
   has:
@@ -121,10 +130,21 @@ rule:
 name: $NAME
 isExported: true
 ---
+id: ts-ambient-global
+language: TypeScript
+role: item
+symbolType: module
+stopBy: immediate
+rule:
+  pattern: 'declare global { $$$BODY }'
+name: global
+isExported: true
+---
 id: ts-export-function
 language: TypeScript
 role: item
 symbolType: function
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -156,6 +176,7 @@ id: ts-export-class
 language: TypeScript
 role: item
 symbolType: class
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -191,6 +212,7 @@ id: ts-export-interface
 language: TypeScript
 role: item
 symbolType: interface
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -218,6 +240,7 @@ id: ts-export-type
 language: TypeScript
 role: item
 symbolType: struct
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -245,6 +268,7 @@ id: ts-export-enum
 language: TypeScript
 role: item
 symbolType: enum
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -272,6 +296,7 @@ id: ts-export-const
 language: TypeScript
 role: item
 symbolType: constant
+stopBy: immediate
 rule:
   pattern: 'export const $NAME = $VALUE;'
 name: $NAME
@@ -281,6 +306,7 @@ id: ts-export-const-typed
 language: TypeScript
 role: item
 symbolType: constant
+stopBy: immediate
 rule:
   pattern: 'export const $NAME: $TYPE = $VALUE;'
 name: $NAME
@@ -290,6 +316,7 @@ id: ts-export-let
 language: TypeScript
 role: item
 symbolType: variable
+stopBy: immediate
 rule:
   pattern: 'export let $NAME = $VALUE;'
 name: $NAME
@@ -299,6 +326,7 @@ id: ts-export-let-typed
 language: TypeScript
 role: item
 symbolType: variable
+stopBy: immediate
 rule:
   pattern: 'export let $NAME: $TYPE = $VALUE;'
 name: $NAME
@@ -551,6 +579,7 @@ id: tsx-import
 language: Tsx
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: import_statement
   has:
@@ -564,6 +593,7 @@ id: tsx-export-from
 language: Tsx
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -577,6 +607,7 @@ id: tsx-export-list
 language: Tsx
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   pattern: 'export { $$$SPECIFIERS };'
 name: exports
@@ -587,6 +618,7 @@ id: tsx-export-namespace
 language: Tsx
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -606,35 +638,39 @@ rule:
 name: $NAME
 isExported: true
 ---
+id: tsx-ambient-namespace
+language: Tsx
+role: item
+symbolType: module
+stopBy: immediate
+rule:
+  kind: ambient_declaration
+  has:
+    kind: internal_module
+    stopBy: neighbor
+    has:
+      field: name
+      pattern: $NAME
+name: $NAME
+isExported: true
+---
 id: tsx-namespace
 language: Tsx
 role: item
 symbolType: module
 rule:
-  any:
-    - kind: internal_module
-      has:
-        field: name
-        pattern: $NAME
-    - kind: ambient_declaration
-      has:
-        kind: internal_module
-        stopBy: neighbor
-        has:
-          field: name
-          pattern: $NAME
+  kind: internal_module
+  has:
+    field: name
+    pattern: $NAME
 name: $NAME
-isExported:
-  any:
-    - kind: ambient_declaration
-    - inside:
-        kind: export_statement
-        stopBy: neighbor
+isExported: false
 ---
 id: tsx-export-ambient-module
 language: Tsx
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -656,6 +692,7 @@ id: tsx-ambient-module
 language: Tsx
 role: item
 symbolType: module
+stopBy: immediate
 rule:
   kind: ambient_declaration
   has:
@@ -670,10 +707,21 @@ rule:
 name: $NAME
 isExported: true
 ---
+id: tsx-ambient-global
+language: Tsx
+role: item
+symbolType: module
+stopBy: immediate
+rule:
+  pattern: 'declare global { $$$BODY }'
+name: global
+isExported: true
+---
 id: tsx-export-function
 language: Tsx
 role: item
 symbolType: function
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -705,6 +753,7 @@ id: tsx-export-class
 language: Tsx
 role: item
 symbolType: class
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -740,6 +789,7 @@ id: tsx-export-interface
 language: Tsx
 role: item
 symbolType: interface
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -767,6 +817,7 @@ id: tsx-export-type
 language: Tsx
 role: item
 symbolType: struct
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -794,6 +845,7 @@ id: tsx-export-enum
 language: Tsx
 role: item
 symbolType: enum
+stopBy: immediate
 rule:
   kind: export_statement
   has:
@@ -821,6 +873,7 @@ id: tsx-export-const
 language: Tsx
 role: item
 symbolType: constant
+stopBy: immediate
 rule:
   pattern: 'export const $NAME = $VALUE;'
 name: $NAME
@@ -830,6 +883,7 @@ id: tsx-export-const-typed
 language: Tsx
 role: item
 symbolType: constant
+stopBy: immediate
 rule:
   pattern: 'export const $NAME: $TYPE = $VALUE;'
 name: $NAME
@@ -839,6 +893,7 @@ id: tsx-export-let
 language: Tsx
 role: item
 symbolType: variable
+stopBy: immediate
 rule:
   pattern: 'export let $NAME = $VALUE;'
 name: $NAME
@@ -848,6 +903,7 @@ id: tsx-export-let-typed
 language: Tsx
 role: item
 symbolType: variable
+stopBy: immediate
 rule:
   pattern: 'export let $NAME: $TYPE = $VALUE;'
 name: $NAME
