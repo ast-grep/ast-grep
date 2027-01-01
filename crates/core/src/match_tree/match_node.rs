@@ -88,16 +88,15 @@ fn match_nodes_impl_recursive<'tree, D: Doc>(
       ControlFlow::Continue => continue,
       ControlFlow::Fallthrough => (),
     }
-    match match_single_node_while_skip_trivial(
+    let skipped_last_unnamed_kind = match match_single_node_while_skip_trivial(
       &mut goal_children,
       &mut cand_children,
       agg,
       strictness,
     )? {
-      ControlFlow::Return => return Some(()),
-      ControlFlow::Continue => continue,
-      ControlFlow::Fallthrough => (),
-    }
+      SingleStep::Continue => continue,
+      SingleStep::Done(kind) => kind,
+    };
     let consumed_goal = goal_children.next();
     // if goal runs out, do not proceed cand nodes
     if consumed_goal.is_some() {
@@ -105,8 +104,24 @@ fn match_nodes_impl_recursive<'tree, D: Doc>(
     }
     if goal_children.peek().is_none() {
       // all goal found
-      let has_trailing = cand_children.all(|n| strictness.should_skip_trailing(&n));
-      return has_trailing.then_some(());
+      let mut last_matched_trailing = None;
+      let mut last_unnamed_trailing = None;
+      for n in cand_children {
+        if !strictness.should_skip_trailing(&n) {
+          return None;
+        }
+        if let Some(kind_id) = skipped_last_unnamed_kind {
+          if kind_utils::are_kinds_matching(kind_id, n.kind_id()) {
+            last_matched_trailing = Some(n);
+          } else if !n.is_named() && !n.is_extra() {
+            last_unnamed_trailing = Some(n);
+          }
+        }
+      }
+      if let Some(n) = last_matched_trailing.or(last_unnamed_trailing) {
+        agg.skip_both(&n);
+      }
+      return Some(());
     }
     cand_children.peek()?;
   }
@@ -201,34 +216,55 @@ fn may_match_ellipsis_impl<'p, 't: 'p, D: Doc>(
   }
 }
 
+enum SingleStep {
+  Continue,
+  Done(Option<u16>),
+}
+
 fn match_single_node_while_skip_trivial<'p, 't: 'p, D: Doc>(
   goal_children: &mut Peekable<impl Iterator<Item = &'p PatternNode>>,
   cand_children: &mut Peekable<impl Iterator<Item = Node<'t, D>>>,
   agg: &mut impl Aggregator<'t, D>,
   strictness: &MatchStrictness,
-) -> Option<ControlFlow> {
+) -> Option<SingleStep> {
   loop {
     let Some(cand) = cand_children.peek() else {
       // if cand runs out, check remaining goal
-      // if goal is skippable, it is a match, else a non match
-      return strictness
-        .should_skip_goal(goal_children)
-        .then_some(ControlFlow::Fallthrough);
+      // if goal is skippable, bind any skipped ellipsis nodes as empty, else a non match
+      let remaining: Vec<_> = goal_children.by_ref().collect();
+      if !strictness.should_skip_goal(&mut remaining.iter().copied().peekable()) {
+        return None;
+      }
+      for node in remaining {
+        if let Ok(optional_name) = try_get_ellipsis_mode(node) {
+          match_ellipsis(agg, &optional_name, vec![], std::iter::empty(), 0)?;
+        }
+      }
+      return Some(SingleStep::Done(None));
     };
     // try match goal node with candidate node
     match match_node_impl(goal_children.peek().unwrap(), cand, agg, strictness) {
-      MatchOneNode::MatchedBoth => return Some(ControlFlow::Fallthrough),
+      MatchOneNode::MatchedBoth => return Some(SingleStep::Done(None)),
       MatchOneNode::SkipGoal => {
-        goal_children.next();
-        if goal_children.peek().is_none() {
-          return Some(ControlFlow::Fallthrough);
+        let skipped = goal_children.next();
+        match goal_children.peek() {
+          None => return Some(SingleStep::Done(unnamed_terminal_kind(skipped))),
+          Some(next) if try_get_ellipsis_mode(next).is_ok() => {
+            return Some(SingleStep::Continue);
+          }
+          Some(_) => {}
         }
       }
       MatchOneNode::SkipBoth => {
+        agg.skip_both(cand);
         cand_children.next();
-        goal_children.next();
-        if goal_children.peek().is_none() {
-          return Some(ControlFlow::Fallthrough);
+        let skipped = goal_children.next();
+        match goal_children.peek() {
+          None => return Some(SingleStep::Done(unnamed_terminal_kind(skipped))),
+          Some(next) if try_get_ellipsis_mode(next).is_ok() && cand_children.peek().is_some() => {
+            return Some(SingleStep::Continue);
+          }
+          Some(_) => {}
         }
       }
       // skip trivial node
@@ -238,6 +274,17 @@ fn match_single_node_while_skip_trivial<'p, 't: 'p, D: Doc>(
       // unmatched significant node
       MatchOneNode::NoMatch => return None,
     }
+  }
+}
+
+fn unnamed_terminal_kind(node: Option<&PatternNode>) -> Option<u16> {
+  match node {
+    Some(PatternNode::Terminal {
+      kind_id,
+      is_named: false,
+      ..
+    }) => Some(*kind_id),
+    _ => None,
   }
 }
 

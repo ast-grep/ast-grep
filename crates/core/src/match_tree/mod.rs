@@ -24,36 +24,50 @@ trait Aggregator<'t, D: Doc>: Clone {
     nodes: Vec<Node<'t, D>>,
     skipped_anonymous: usize,
   ) -> Option<()>;
+  fn skip_both(&mut self, _node: &Node<'t, D>) {}
 }
 
 #[derive(Clone)]
-struct ComputeEnd(usize);
+struct ComputeEnd<'t, D: Doc> {
+  end: Option<usize>,
+  env: Cow<'t, MetaVarEnv<'t, D>>,
+}
 
-impl<'t, D: Doc> Aggregator<'t, D> for ComputeEnd {
+impl<'t, D: Doc> Aggregator<'t, D> for ComputeEnd<'t, D> {
   fn match_terminal(&mut self, node: &Node<'t, D>) -> Option<()> {
-    self.0 = node.range().end;
+    self.end = Some(node.range().end);
     Some(())
   }
-  fn match_meta_var(&mut self, _: &MetaVariable, node: &Node<'t, D>) -> Option<()> {
-    self.0 = node.range().end;
+  fn match_meta_var(&mut self, var: &MetaVariable, node: &Node<'t, D>) -> Option<()> {
+    self.env.match_meta_var(var, node)?;
+    self.end = Some(node.range().end);
     Some(())
   }
   fn match_ellipsis(
     &mut self,
-    _var: Option<&str>,
+    var: Option<&str>,
     nodes: Vec<Node<'t, D>>,
-    _skipped: usize,
+    skipped_anonymous: usize,
   ) -> Option<()> {
-    let n = nodes.last()?;
-    self.0 = n.range().end;
+    let last_end = nodes.last().map(|n| n.range().end);
+    self.env.match_ellipsis(var, nodes, skipped_anonymous)?;
+    if let Some(end) = last_end {
+      self.end = Some(end);
+    }
     Some(())
+  }
+  fn skip_both(&mut self, node: &Node<'t, D>) {
+    self.end = Some(node.range().end);
   }
 }
 
 pub fn match_end_non_recursive(goal: &Pattern, candidate: Node<impl Doc>) -> Option<usize> {
-  let mut end = ComputeEnd(0);
+  let mut end = ComputeEnd {
+    end: None,
+    env: Cow::Owned(MetaVarEnv::new()),
+  };
   match match_root_node_impl(&goal.node, &candidate, &mut end, &goal.strictness) {
-    MatchOneNode::MatchedBoth => Some(end.0),
+    MatchOneNode::MatchedBoth => end.end,
     _ => None,
   }
 }
@@ -382,6 +396,78 @@ mod test {
       "import {A, B, C} from 'a'",
     );
     assert_eq!(end.expect("must match"), 25);
+  }
+
+  #[test]
+  fn test_ellipsis_end_before_trivia() {
+    let source = "  return foo(b) /* keep */;";
+    for pattern in ["return foo($$$A, b)", "return foo($$$A)"] {
+      assert_eq!(test_end(pattern, source), Some("  return foo(b)".len()));
+
+      let mut root = Root::str(source, Tsx);
+      root.replace(pattern, "return bar()").unwrap();
+      assert_eq!(root.generate(), "  return bar() /* keep */;");
+    }
+  }
+
+  #[test]
+  fn test_empty_ellipsis_with_skipped_tokens() {
+    // AST matching pairs mismatched quote tokens via SkipBoth; end must still cover the matched string.
+    for (pattern, source, end, expected) in [
+      ("$$$A\n''", "  \"\"", 4, "  bar"),
+      ("foo\n$$$A\n''", "  foo\n\"\"", 8, "  bar"),
+      ("foo\n$$$A\n''", "  foo\n\"\";", 8, "  bar;"),
+    ] {
+      let goal = Pattern::contextual(pattern, "program", Tsx)
+        .unwrap()
+        .with_strictness(MatchStrictness::Ast);
+      let mut root = Root::str(source, Tsx);
+      assert_eq!(match_end_non_recursive(&goal, root.root()), Some(end));
+      root.replace(goal, "bar").unwrap();
+      assert_eq!(root.generate(), expected);
+    }
+  }
+
+  #[test]
+  fn test_ast_trailing_delimiter_after_skip_both() {
+    for (pattern, source, expected) in [
+      ("foo($$$A, b)", "foo(b,)", "bar()"),
+      ("foo($$$A, b)", "foo(b,);", "bar();"),
+      ("foo($A)", "foo(1,)", "bar()"),
+      ("export { foo }", "export { foo, };", "bar();"),
+    ] {
+      let goal = Pattern::new(pattern, Tsx).with_strictness(MatchStrictness::Ast);
+      let mut root = Root::str(source, Tsx);
+      root.replace(goal, "bar()").unwrap();
+      assert_eq!(root.generate(), expected);
+    }
+
+    // SkipGoal / SkipBoth before an ellipsis must return to ellipsis matching.
+    let goal = Pattern::new("[a, , $$$B]", Tsx).with_strictness(MatchStrictness::Ast);
+    let mut root = Root::str("[a, b, c]", Tsx);
+    root.replace(goal, "[]").unwrap();
+    assert_eq!(root.generate(), "[]");
+
+    let goal =
+      Pattern::new("type T = { a: number; $$$B }", Tsx).with_strictness(MatchStrictness::Ast);
+    let mut root = Root::str("type T = { a: number, b: string, c: boolean }", Tsx);
+    root.replace(goal, "type T = {}").unwrap();
+    assert_eq!(root.generate(), "type T = {}");
+
+    // Exhausted candidates with remaining ellipsis must still validate metavar bindings.
+    let repeated = Pattern::new("print($$$A, b, $$$A)", Tsx).with_strictness(MatchStrictness::Ast);
+    let root = Root::str("print(a, b)", Tsx);
+    assert!(root.root().find(repeated).is_none());
+
+    // ComputeEnd must validate repeated metavariable bindings across empty ellipses.
+    let repeated_end = Pattern::contextual("let $X = 1;\n$$$PRE\nfoo($X)", "program", Tsx).unwrap();
+    let mut root = Root::str("let p = 1;\nfoo(q);\nfoo(p);", Tsx);
+    assert_eq!(
+      match_end_non_recursive(&repeated_end, root.root()),
+      Some(25)
+    );
+    root.replace(repeated_end, "bar()").unwrap();
+    assert_eq!(root.generate(), "bar();");
   }
 
   #[test]
