@@ -227,3 +227,148 @@ rule:
       stopBy: end
 name: $NAME
 isPublic: true
+---
+id: java-nested-interface
+language: Java
+role: member
+parentRuleIds: [java-interface, java-enum, java-class, java-record, java-annotation-type]
+symbolType: interface
+rule:
+  all:
+    - kind: interface_declaration
+    - has:
+        field: name
+        pattern: $NAME
+    - not:
+        inside:
+          any:
+            - kind: block
+            - kind: object_creation_expression
+          stopBy: end
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body
+---
+id: java-nested-annotation-type
+language: Java
+role: member
+parentRuleIds: [java-interface, java-enum, java-class, java-record, java-annotation-type]
+symbolType: interface
+rule:
+  all:
+    - kind: annotation_type_declaration
+    - has:
+        field: name
+        pattern: $NAME
+    - not:
+        inside:
+          any:
+            - kind: block
+            - kind: object_creation_expression
+          stopBy: end
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body
+---
+id: java-nested-enum
+language: Java
+role: member
+parentRuleIds: [java-interface, java-enum, java-class, java-record, java-annotation-type]
+symbolType: enum
+rule:
+  all:
+    - kind: enum_declaration
+    - has:
+        field: name
+        pattern: $NAME
+    - not:
+        inside:
+          any:
+            - kind: block
+            - kind: object_creation_expression
+          stopBy: end
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body
+---
+id: java-nested-class
+language: Java
+role: member
+parentRuleIds: [java-interface, java-enum, java-class, java-record, java-annotation-type]
+symbolType: class
+rule:
+  all:
+    - kind: class_declaration
+    - has:
+        field: name
+        pattern: $NAME
+    - not:
+        inside:
+          any:
+            - kind: block
+            - kind: object_creation_expression
+          stopBy: end
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body
+---
+id: java-nested-record
+language: Java
+role: member
+parentRuleIds: [java-interface, java-enum, java-class, java-record, java-annotation-type]
+symbolType: struct
+rule:
+  all:
+    - kind: record_declaration
+    - has:
+        field: name
+        pattern: $NAME
+    - not:
+        inside:
+          any:
+            - kind: block
+            - kind: object_creation_expression
+          stopBy: end
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifiers
+        has:
+          pattern: public
+    - inside:
+        any:
+          - kind: interface_body
+          - kind: annotation_type_body

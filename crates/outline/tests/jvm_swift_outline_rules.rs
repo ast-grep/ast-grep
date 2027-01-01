@@ -312,7 +312,47 @@ public @interface Marker {}
 - Interface item exported Marker
 - Interface item private Config
   - Method public value
+  - Interface public Nested
+  - Class public Helper
   - Method public count
+"#,
+  );
+}
+
+#[test]
+fn java_rules_list_nested_types_without_their_members() {
+  const RULES: &str = include_str!("../src/default_rules/java.yml");
+  common::assert_outline_snapshot(
+    SupportLang::Java,
+    RULES,
+    r#"
+public class Outer {
+  private int direct;
+  public enum Mode { ON; int level; Mode() {} void flip() {} }
+  record Pair(int left, int right) { Pair {} void swap() {} }
+  public interface Listener { void onEvent(); }
+  public static class Builder { int size; Builder() {} Outer build() { return null; } }
+  @interface Marker { int value(); }
+  static { class Local { class Child {} } }
+  void run() {}
+}
+
+interface Api {
+  Object LOCK = new Object() { class Hidden {} };
+  class Default {}
+}
+"#,
+    r#"
+- Class item exported Outer
+  - Field private direct
+  - Enum public Mode
+  - Struct private Pair
+  - Interface public Listener
+  - Class public Builder
+  - Interface private Marker
+  - Method private run
+- Interface item private Api
+  - Class public Default
 "#,
   );
 }
@@ -467,6 +507,35 @@ class InternalBox {
 - Class item private InternalBox
   - Constructor private init
   - Method private helper
+"#,
+  );
+}
+
+#[test]
+fn swift_rules_list_nested_types_without_their_members() {
+  const RULES: &str = include_str!("../src/default_rules/swift.yml");
+  common::assert_outline_snapshot(
+    SupportLang::Swift,
+    RULES,
+    r#"
+public class Outer {
+  public enum Mode { case on; func flip() {} }
+  struct Pair { init() {} func swap() {} }
+  open class Builder { init() {} func build() {} }
+  actor Worker { func work() {} }
+  @available(*, deprecated, message: "not public") struct Hidden {}
+  var size: Int { struct Local { struct Child {} }; return 0 }
+  func run() {}
+}
+"#,
+    r#"
+- Class item exported Outer
+  - Enum public Mode
+  - Struct private Pair
+  - Class public Builder
+  - Object private Worker
+  - Struct private Hidden
+  - Method private run
 "#,
   );
 }

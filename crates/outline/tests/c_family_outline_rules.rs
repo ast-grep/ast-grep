@@ -32,6 +32,42 @@ public enum Mode { Fast, Slow }
 }
 
 #[test]
+fn csharp_rules_list_nested_types_without_their_members() {
+  const RULES: &str = include_str!("../src/default_rules/csharp.yml");
+  common::assert_outline_snapshot(
+    SupportLang::CSharp,
+    RULES,
+    r#"
+public class Outer {
+  public enum Mode { On, Off }
+  public class Builder { int size; public Builder() {} public Outer Build() { return null; } }
+  struct Pair { public int Left; void Swap() {} }
+  record Range(int Start, int End) { void Shift() {} }
+  public interface IListener { void OnEvent(); }
+  public void Run() {}
+}
+
+interface IApi {
+  class Default {}
+  private class Hidden {}
+}
+"#,
+    r#"
+- Class item exported Outer
+  - Enum public Mode
+  - Class public Builder
+  - Struct private Pair
+  - Struct private Range
+  - Interface public IListener
+  - Method public Run
+- Interface item private IApi
+  - Class public Default
+  - Class private Hidden
+"#,
+  );
+}
+
+#[test]
 fn csharp_rules_extract_multiline_member_signatures() {
   const RULES: &str = include_str!("../src/default_rules/csharp.yml");
   common::assert_outline_signature_snapshot(

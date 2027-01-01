@@ -268,3 +268,133 @@ rule:
     pattern: $NAME
 name: $NAME
 isPublic: true
+---
+id: csharp-nested-interface
+language: CSharp
+role: member
+parentRuleIds: [csharp-class, csharp-record, csharp-struct, csharp-interface]
+symbolType: interface
+rule:
+  kind: interface_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
+---
+id: csharp-nested-class
+language: CSharp
+role: member
+parentRuleIds: [csharp-class, csharp-record, csharp-struct, csharp-interface]
+symbolType: class
+rule:
+  kind: class_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
+---
+id: csharp-nested-record
+language: CSharp
+role: member
+parentRuleIds: [csharp-class, csharp-record, csharp-struct, csharp-interface]
+symbolType: struct
+rule:
+  kind: record_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
+---
+id: csharp-nested-struct
+language: CSharp
+role: member
+parentRuleIds: [csharp-class, csharp-record, csharp-struct, csharp-interface]
+symbolType: struct
+rule:
+  kind: struct_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'
+---
+id: csharp-nested-enum
+language: CSharp
+role: member
+parentRuleIds: [csharp-class, csharp-record, csharp-struct, csharp-interface]
+symbolType: enum
+rule:
+  kind: enum_declaration
+  has:
+    field: name
+    pattern: $NAME
+name: $NAME
+isPublic:
+  any:
+    - has:
+        kind: modifier
+        regex: '^public$'
+    - all:
+        - inside:
+            kind: declaration_list
+            inside:
+              kind: interface_declaration
+        - not:
+            has:
+              kind: modifier
+              regex: '^(private|protected|internal)$'

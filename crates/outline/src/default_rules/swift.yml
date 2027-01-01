@@ -171,3 +171,107 @@ rule:
         pattern: $NAME
 name: $NAME
 isPublic: true
+---
+id: swift-nested-class
+language: Swift
+role: member
+parentRuleIds: [swift-class, swift-struct, swift-enum, swift-actor]
+symbolType: class
+rule:
+  all:
+    - kind: class_declaration
+    - has:
+        field: declaration_kind
+        pattern: class
+    - has:
+        kind: type_identifier
+        pattern: $NAME
+    - not:
+        inside:
+          kind: statements
+          stopBy: end
+name: $NAME
+isPublic:
+  has:
+    kind: modifiers
+    has:
+      kind: visibility_modifier
+      regex: '^(public|open)$'
+---
+id: swift-nested-struct
+language: Swift
+role: member
+parentRuleIds: [swift-class, swift-struct, swift-enum, swift-actor]
+symbolType: struct
+rule:
+  all:
+    - kind: class_declaration
+    - has:
+        field: declaration_kind
+        pattern: struct
+    - has:
+        kind: type_identifier
+        pattern: $NAME
+    - not:
+        inside:
+          kind: statements
+          stopBy: end
+name: $NAME
+isPublic:
+  has:
+    kind: modifiers
+    has:
+      kind: visibility_modifier
+      regex: '^public$'
+---
+id: swift-nested-enum
+language: Swift
+role: member
+parentRuleIds: [swift-class, swift-struct, swift-enum, swift-actor]
+symbolType: enum
+rule:
+  all:
+    - kind: class_declaration
+    - has:
+        field: declaration_kind
+        pattern: enum
+    - has:
+        kind: type_identifier
+        pattern: $NAME
+    - not:
+        inside:
+          kind: statements
+          stopBy: end
+name: $NAME
+isPublic:
+  has:
+    kind: modifiers
+    has:
+      kind: visibility_modifier
+      regex: '^public$'
+---
+id: swift-nested-actor
+language: Swift
+role: member
+parentRuleIds: [swift-class, swift-struct, swift-enum, swift-actor]
+symbolType: object
+rule:
+  all:
+    - kind: class_declaration
+    - has:
+        field: declaration_kind
+        pattern: actor
+    - has:
+        kind: type_identifier
+        pattern: $NAME
+    - not:
+        inside:
+          kind: statements
+          stopBy: end
+name: $NAME
+isPublic:
+  has:
+    kind: modifiers
+    has:
+      kind: visibility_modifier
+      regex: '^public$'
