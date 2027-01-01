@@ -107,8 +107,12 @@ impl<'t, D: Doc> Aggregator<'t, D> for Cow<'_, MetaVarEnv<'t, D>> {
   ) -> Option<()> {
     if let Some(var) = var {
       let mut matched = nodes;
-      let skipped = matched.len().saturating_sub(skipped_anonymous);
-      drop(matched.drain(skipped..));
+      // The source may lack the pattern's anonymous nodes, e.g. `($$$A,)` matches `(1, 2)`,
+      // or have comments after them. Never drop any other named node in their place.
+      for _ in 0..skipped_anonymous {
+        while matched.pop_if(|n| n.is_extra()).is_some() {}
+        matched.pop_if(|n| !n.is_named());
+      }
       self.to_mut().insert_multi(var, matched)?;
     }
     Some(())
@@ -290,6 +294,25 @@ mod test {
     test_match("foo($$$A, b, c)", "foo(a, b, c)");
     test_match("foo($$$A, a, b, c)", "foo(a, b, c)");
     test_non_match("foo($$$A, a, b, c)", "foo(b, c)");
+  }
+
+  #[test]
+  fn test_ellipsis_capture_before_anonymous_node() {
+    let captured = |pattern, source| test_match(pattern, source)["A"].clone();
+    // the anonymous node is in the source
+    assert_eq!(captured("foo($$$A)", "foo(a, b)"), "[a, ,, b]");
+    assert_eq!(captured("foo($$$A,)", "foo(a, b,)"), "[a, ,, b]");
+    assert_eq!(captured("foo($$$A, c)", "foo(a, b, c)"), "[a, ,, b]");
+    // the anonymous node is not in the source
+    assert_eq!(captured("foo($$$A,)", "foo(a, b)"), "[a, ,, b]");
+    assert_eq!(captured("foo($$$A,)", "foo()"), "[]");
+    // comments around the anonymous node
+    assert_eq!(
+      captured("foo($$$A, c)", "foo(a, b, /* c */ c)"),
+      "[a, ,, b]"
+    );
+    assert_eq!(captured("foo($$$A,)", "foo(a, b, /* b */)"), "[a, ,, b]");
+    assert_eq!(captured("foo($$$A)", "foo(a /* a */)"), "[a, /* a */]");
   }
 
   #[test]
