@@ -316,6 +316,12 @@ public:
   template<class Y> Y* pointed(Y y);
   template<class Y> friend void seen(Y y);
   friend void swap(Box &a, Box &b);
+#ifdef FEATURE
+  template<class Y> void guarded(Y y);
+#else
+  template<class Y> void fallback(Y y) {}
+#endif
+  template<class Y> template<class Z> void nested(Z z);
 };
 "#,
     r#"
@@ -326,6 +332,9 @@ public:
   - Method private defined
   - Method private counted
   - Method private pointed
+  - Method private guarded
+  - Method private fallback
+  - Method private nested
 "#,
   );
 }
