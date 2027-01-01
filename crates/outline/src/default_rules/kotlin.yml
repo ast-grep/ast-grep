@@ -128,7 +128,13 @@ rule:
         kind: type_identifier
         pattern: $NAME
     - inside:
-        kind: class_body
+        any:
+          - kind: class_body
+          - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -150,7 +156,13 @@ rule:
         kind: type_identifier
         pattern: $NAME
     - inside:
-        kind: class_body
+        any:
+          - kind: class_body
+          - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -170,7 +182,13 @@ rule:
         kind: type_identifier
         pattern: $NAME
     - inside:
-        kind: class_body
+        any:
+          - kind: class_body
+          - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -195,7 +213,13 @@ rule:
         kind: type_identifier
         pattern: $NAME
     - inside:
-        kind: class_body
+        any:
+          - kind: class_body
+          - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -212,7 +236,13 @@ rule:
   all:
     - kind: companion_object
     - inside:
-        kind: class_body
+        any:
+          - kind: class_body
+          - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: companion object
 signature: companion object
 isPublic:
@@ -230,7 +260,13 @@ rule:
   all:
     - kind: secondary_constructor
     - inside:
-        kind: class_body
+        any:
+          - kind: class_body
+          - kind: enum_class_body
+        not:
+          inside:
+            kind: statements
+            stopBy: end
 name: constructor
 isPublic:
   not:
@@ -250,7 +286,15 @@ rule:
         kind: simple_identifier
         pattern: $NAME
     - inside:
-        kind: class_body
+        any:
+          - kind: class_body
+          - kind: enum_class_body
+        not:
+          inside:
+            any:
+              - kind: enum_entry
+              - kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
@@ -261,7 +305,7 @@ isPublic:
 id: kotlin-member-property
 language: Kotlin
 role: member
-parentRuleIds: [kotlin-interface, kotlin-object, kotlin-class]
+parentRuleIds: [kotlin-enum, kotlin-interface, kotlin-object, kotlin-class]
 symbolType: property
 rule:
   all:
@@ -272,10 +316,31 @@ rule:
           kind: simple_identifier
           pattern: $NAME
     - inside:
-        kind: class_body
+        any:
+          - kind: class_body
+          - kind: enum_class_body
+        not:
+          inside:
+            any:
+              - kind: enum_entry
+              - kind: statements
+            stopBy: end
 name: $NAME
 isPublic:
   not:
     has:
       kind: modifiers
       regex: 'private|internal|protected'
+---
+id: kotlin-enum-member
+language: Kotlin
+role: member
+parentRuleIds: [kotlin-enum]
+symbolType: enumMember
+rule:
+  kind: enum_entry
+  has:
+    kind: simple_identifier
+    pattern: $NAME
+name: $NAME
+isPublic: true

@@ -90,6 +90,7 @@ class ScopeBox {
 - Object item exported EventSources
   - Method public createFactory
 - Enum item exported Protocol
+  - EnumMember public HTTP_1_1
 - Class item exported RealCall
   - Method public execute
   - Method public isExecuted
@@ -100,6 +101,51 @@ class ScopeBox {
   - Class public Nested
   - Object public companion object
   - Method public directFun
+"#,
+  );
+}
+
+#[test]
+fn kotlin_rules_list_enum_members() {
+  const RULES: &str = include_str!("../src/default_rules/kotlin.yml");
+  common::assert_outline_snapshot(
+    SupportLang::Kotlin,
+    RULES,
+    r#"
+enum class Op(val symbol: String) {
+  PLUS("+") {
+    override fun apply(a: Int, b: Int) = a + b
+    private fun leaked() {}
+  },
+  MINUS("-");
+
+  init {
+    class Local(val size: Int) {
+      constructor() : this(0)
+      val localValue = 1
+      fun localFun() {}
+      class LocalNested
+    }
+  }
+
+  constructor(code: Int) : this(code.toString())
+  val label: String = symbol
+  open fun apply(a: Int, b: Int): Int = a - b
+  private fun hidden() {}
+  class Nested { fun nestedLeak() {} }
+  companion object { fun parse(text: String): Op = PLUS }
+}
+"#,
+    r#"
+- Enum item exported Op
+  - EnumMember public PLUS
+  - EnumMember public MINUS
+  - Constructor public constructor
+  - Property public label
+  - Method public apply
+  - Method private hidden
+  - Class public Nested
+  - Object public companion object
 "#,
   );
 }
