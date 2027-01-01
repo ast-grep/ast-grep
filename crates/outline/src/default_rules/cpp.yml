@@ -99,6 +99,12 @@ rule:
       # Exclude friends and definitions without a return type (constructors/destructors).
       inside: { kind: field_declaration_list }
       has: { field: type, pattern: $TYPE }
+    # Member templates wrap the method in a template_declaration.
+    - any: [{ kind: declaration }, { kind: function_definition }]
+      inside:
+        kind: template_declaration
+        inside: { kind: field_declaration_list }
+      has: { field: type, pattern: $TYPE }
   matches: methodDeclaration
 utils:
   methodDeclaration:
@@ -166,6 +172,11 @@ rule:
     has:
       field: declarator
       pattern: $NAME
+  # Constructors and destructors have no return type; friends are not members.
+  not:
+    any:
+      - has: { field: type, pattern: $TYPE }
+      - inside: { kind: friend_declaration }
 name: $NAME
 isPublic: false
 ---
