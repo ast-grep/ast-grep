@@ -37,4 +37,10 @@ fn test_bash_replace() {
   // TODO: change the replacer to log $A
   let ret = test_replace("echo 123", "echo $A", "log 123");
   assert_eq!(ret, "log 123");
+  let ret = test_replace(
+    "if a; then\n  b\n  c\nfi",
+    "if a; then $$$BODY; fi",
+    "if d; then $$$BODY; fi",
+  );
+  assert_eq!(ret, "if d; then b\nc; fi");
 }

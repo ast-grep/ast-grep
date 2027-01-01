@@ -114,6 +114,10 @@ else:
   );
   assert_eq!(ret, "\na = value_pos if flag else value_neg");
 
+  // `($$$A)` is not a tuple, so the pattern needs the comma
+  let ret = test_replace("x in (1, 2)", "$X in ($$$A,)", "$X in {$$$A}");
+  assert_eq!(ret, "x in {1, 2}");
+
   let ret = test_replace(
     r#"
 try:

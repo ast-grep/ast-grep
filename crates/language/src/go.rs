@@ -57,3 +57,13 @@ func intSeq() {
 }"#
   );
 }
+
+#[test]
+fn test_go_replace_newline_separated_statements() {
+  let ret = test_replace(
+    "if err != nil {\n  a()\n  b()\n  return err\n}",
+    "if err != nil { $$$BODY; return err }",
+    "if err != nil { $$$BODY; return wrap(err) }",
+  );
+  assert_eq!(ret, "if err != nil { a()\nb(); return wrap(err) }");
+}
