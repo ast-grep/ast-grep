@@ -373,3 +373,62 @@ export default function* rootSaga() {}
     );
   }
 }
+
+#[test]
+fn extracts_exports_without_semicolons() {
+  for lang in [SupportLang::TypeScript, SupportLang::Tsx] {
+    common::assert_outline_signature_snapshot(
+      lang,
+      TYPESCRIPT_RULES,
+      r#"
+export const limit = 10
+export const typed: number = 1
+export let current = limit
+export let typedCurrent: number = 1
+export const modes = ['a', 'b'] as const
+export const create = (a, b) => {
+  function inner() {}
+  return inner
+}
+export const legacy = function () {}
+export const options = {
+  a: 1,
+  b: 2,
+}
+export const withSemicolon = 1;
+export { limit as max }
+export { other } from './other'
+"#,
+      r#"
+- Constant item exported limit | export const limit = 10
+- Constant item exported typed | export const typed: number = 1
+- Variable item exported current | export let current = limit
+- Variable item exported typedCurrent | export let typedCurrent: number = 1
+- Constant item exported modes | export const modes = ['a', 'b'] as const
+- Constant item exported create | export const create = (a, b) => {
+- Constant item exported legacy | export const legacy = function () {}
+- Constant item exported options | export const options = {
+- Constant item exported withSemicolon | export const withSemicolon = 1;
+- Module item exported exports | export { limit as max }
+- Module item exported './other' | export { other } from './other'
+"#,
+    );
+  }
+}
+
+#[test]
+fn does_not_list_only_the_first_name_of_an_export() {
+  for lang in [SupportLang::TypeScript, SupportLang::Tsx] {
+    common::assert_outline_snapshot(
+      lang,
+      TYPESCRIPT_RULES,
+      r#"
+export const a = 1, b = 2
+export const c: number = 1, d: number = 2;
+export let e = 1, f = 2
+export let g: number = 1, h: number = 2;
+"#,
+      "",
+    );
+  }
+}

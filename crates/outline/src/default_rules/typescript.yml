@@ -29,7 +29,7 @@ language: TypeScript
 role: item
 symbolType: module
 rule:
-  pattern: 'export { $$$SPECIFIERS };'
+  pattern: 'export { $$$SPECIFIERS }'
 name: exports
 isImport: false
 isExported: true
@@ -273,7 +273,12 @@ language: TypeScript
 role: item
 symbolType: constant
 rule:
-  pattern: 'export const $NAME = $VALUE;'
+  pattern: 'export const $NAME = $VALUE'
+  not:
+    has:
+      field: declaration
+      has:
+        regex: '^,$'
 name: $NAME
 isExported: true
 ---
@@ -282,7 +287,12 @@ language: TypeScript
 role: item
 symbolType: constant
 rule:
-  pattern: 'export const $NAME: $TYPE = $VALUE;'
+  pattern: 'export const $NAME: $TYPE = $VALUE'
+  not:
+    has:
+      field: declaration
+      has:
+        regex: '^,$'
 name: $NAME
 isExported: true
 ---
@@ -291,7 +301,12 @@ language: TypeScript
 role: item
 symbolType: variable
 rule:
-  pattern: 'export let $NAME = $VALUE;'
+  pattern: 'export let $NAME = $VALUE'
+  not:
+    has:
+      field: declaration
+      has:
+        regex: '^,$'
 name: $NAME
 isExported: true
 ---
@@ -300,7 +315,12 @@ language: TypeScript
 role: item
 symbolType: variable
 rule:
-  pattern: 'export let $NAME: $TYPE = $VALUE;'
+  pattern: 'export let $NAME: $TYPE = $VALUE'
+  not:
+    has:
+      field: declaration
+      has:
+        regex: '^,$'
 name: $NAME
 isExported: true
 ---
@@ -578,7 +598,7 @@ language: Tsx
 role: item
 symbolType: module
 rule:
-  pattern: 'export { $$$SPECIFIERS };'
+  pattern: 'export { $$$SPECIFIERS }'
 name: exports
 isImport: false
 isExported: true
@@ -822,7 +842,12 @@ language: Tsx
 role: item
 symbolType: constant
 rule:
-  pattern: 'export const $NAME = $VALUE;'
+  pattern: 'export const $NAME = $VALUE'
+  not:
+    has:
+      field: declaration
+      has:
+        regex: '^,$'
 name: $NAME
 isExported: true
 ---
@@ -831,7 +856,12 @@ language: Tsx
 role: item
 symbolType: constant
 rule:
-  pattern: 'export const $NAME: $TYPE = $VALUE;'
+  pattern: 'export const $NAME: $TYPE = $VALUE'
+  not:
+    has:
+      field: declaration
+      has:
+        regex: '^,$'
 name: $NAME
 isExported: true
 ---
@@ -840,7 +870,12 @@ language: Tsx
 role: item
 symbolType: variable
 rule:
-  pattern: 'export let $NAME = $VALUE;'
+  pattern: 'export let $NAME = $VALUE'
+  not:
+    has:
+      field: declaration
+      has:
+        regex: '^,$'
 name: $NAME
 isExported: true
 ---
@@ -849,7 +884,12 @@ language: Tsx
 role: item
 symbolType: variable
 rule:
-  pattern: 'export let $NAME: $TYPE = $VALUE;'
+  pattern: 'export let $NAME: $TYPE = $VALUE'
+  not:
+    has:
+      field: declaration
+      has:
+        regex: '^,$'
 name: $NAME
 isExported: true
 ---
