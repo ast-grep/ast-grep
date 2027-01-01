@@ -518,16 +518,32 @@ fn test_print_pattern_match_end() -> Result<()> {
 }
 
 #[test]
-fn test_rewrite_pattern_match_end() -> Result<()> {
-  // rewrite replaces only the content the pattern matched, like highlighting
-  let dir = create_test_files([("a.cpp", "struct A: B {\n  // body\n};\n")])?;
+fn test_print_pattern_match_end_repeated_metavar_after_ellipsis() -> Result<()> {
+  let src = "struct X: Y,\n  X {\n  // body\n};\n";
+  let dir = create_test_files([("a.cpp", src)])?;
   Command::new(cargo_bin!())
     .current_dir(dir.path())
-    .args(["-p", "struct $A: $B", "-r", "struct $A: X", "-U"])
+    .args(["-p", "struct $A: $$$B, $A", "--heading", "never"])
+    .assert()
+    .success()
+    .stdout("a.cpp:1:struct X: Y,\na.cpp:2:  X {\n");
+  Ok(())
+}
+
+#[test]
+fn test_rewrite_preserves_statement_terminator() -> Result<()> {
+  let src = "function f(x) { if (x) return 1; else return 2; }\n";
+  let dir = create_test_files([("a.js", src)])?;
+  Command::new(cargo_bin!())
+    .current_dir(dir.path())
+    .args(["-p", "return 1", "-r", "return 3;", "-U"])
     .assert()
     .success();
-  let written = std::fs::read_to_string(dir.path().join("a.cpp"))?;
-  assert_eq!(written, "struct A: X {\n  // body\n};\n");
+  let written = std::fs::read_to_string(dir.path().join("a.js"))?;
+  assert_eq!(
+    written,
+    "function f(x) { if (x) return 3; else return 2; }\n"
+  );
   Ok(())
 }
 

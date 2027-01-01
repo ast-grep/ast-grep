@@ -32,38 +32,47 @@ trait Aggregator<'t, D: Doc>: Clone {
 /// The end offset of the last candidate node consumed by the pattern.
 /// None if no candidate node is consumed.
 #[derive(Clone)]
-struct ComputeEnd(Option<usize>);
+struct ComputeEnd<'t, D: Doc> {
+  env: Cow<'t, MetaVarEnv<'t, D>>,
+  end: Option<usize>,
+}
 
-impl<'t, D: Doc> Aggregator<'t, D> for ComputeEnd {
+impl<'t, D: Doc> Aggregator<'t, D> for ComputeEnd<'t, D> {
   fn match_terminal(&mut self, node: &Node<'t, D>) -> Option<()> {
-    self.0 = Some(node.range().end);
+    self.end = Some(node.range().end);
     Some(())
   }
-  fn match_meta_var(&mut self, _: &MetaVariable, node: &Node<'t, D>) -> Option<()> {
-    self.0 = Some(node.range().end);
+  fn match_meta_var(&mut self, var: &MetaVariable, node: &Node<'t, D>) -> Option<()> {
+    match_leaf_meta_var(var, node, &mut self.env)?;
+    self.end = Some(node.range().end);
     Some(())
   }
   fn match_ellipsis(
     &mut self,
-    _var: Option<&str>,
+    var: Option<&str>,
     nodes: Vec<Node<'t, D>>,
-    _skipped: usize,
+    skipped_anonymous: usize,
   ) -> Option<()> {
+    let last_end = nodes.last().map(|n| n.range().end);
+    self.env.match_ellipsis(var, nodes, skipped_anonymous)?;
     // an ellipsis matching zero nodes does not move the end
-    if let Some(n) = nodes.last() {
-      self.0 = Some(n.range().end);
+    if let Some(end) = last_end {
+      self.end = Some(end);
     }
     Some(())
   }
   fn skip_both(&mut self, node: &Node<'t, D>) {
-    self.0 = Some(node.range().end);
+    self.end = Some(node.range().end);
   }
 }
 
 pub fn match_end_non_recursive(goal: &Pattern, candidate: Node<impl Doc>) -> Option<usize> {
-  let mut end = ComputeEnd(None);
+  let mut end = ComputeEnd {
+    env: Cow::Owned(MetaVarEnv::new()),
+    end: None,
+  };
   match match_root_node_impl(&goal.node, &candidate, &mut end, &goal.strictness) {
-    MatchOneNode::MatchedBoth => end.0,
+    MatchOneNode::MatchedBoth => end.end,
     _ => None,
   }
 }
@@ -202,6 +211,29 @@ mod test {
     let mut env = Cow::Owned(MetaVarEnv::new());
     let ret = find_node_recursive(&goal, cand, &mut env);
     assert!(ret.is_none());
+  }
+
+  #[test]
+  fn test_match_end_checks_repeated_metavar_after_ellipsis() {
+    let goal = Pattern::new("foo($A, $$$B, $A)", Tsx);
+    let cand = Root::str("foo(x, y, x)", Tsx);
+    let call = cand
+      .root()
+      .find(KindMatcher::new("call_expression", Tsx))
+      .expect("should find call");
+    assert_eq!(
+      match_end_non_recursive(&goal, call.get_node().clone()),
+      Some("foo(x, y, x)".len())
+    );
+    let mismatch = Root::str("foo(x, y, z)", Tsx);
+    let bad_call = mismatch
+      .root()
+      .find(KindMatcher::new("call_expression", Tsx))
+      .expect("should find call");
+    assert_eq!(
+      match_end_non_recursive(&goal, bad_call.get_node().clone()),
+      None
+    );
   }
 
   #[test]

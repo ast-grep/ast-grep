@@ -3,7 +3,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use ast_grep_config::{Fixer, Rule, parse_selector};
-use ast_grep_core::{MatchStrictness, Matcher, Pattern};
+use ast_grep_core::{MatchStrictness, NodeMatch, Pattern, tree_sitter::StrDoc};
 use ast_grep_language::{Language, LanguageExt};
 use clap::{Args, Parser, ValueEnum, builder::PossibleValue};
 use ignore::WalkParallel;
@@ -421,15 +421,27 @@ impl StdInWorker for RunWithSpecificLang {
       let diffs = matches.map(|m| Diff::generate(m, &self.rule, rewrite));
       processor.print_diffs(diffs.collect(), path)?
     } else {
-      processor.print_matches_by(matches.collect(), path, &self.rule)?
+      print_rule_matches(processor, matches.collect(), path, &self.rule)?
     };
     Ok(vec![processed])
   }
 }
+fn print_rule_matches<T>(
+  processor: &impl PrintProcessor<T>,
+  matches: Vec<NodeMatch<'_, StrDoc<SgLang>>>,
+  path: &Path,
+  rule: &Rule,
+) -> Result<T> {
+  match rule {
+    Rule::Pattern(pattern) => processor.print_matches_by(matches, path, pattern),
+    _ => processor.print_matches(matches, path),
+  }
+}
+
 /// Prints the matches of one unit, or collects them into `diffs` if there is a rewrite.
 fn match_one_file<'a, T, P: PrintProcessor<T>>(
   processor: &P,
-  match_unit: &'a MatchUnit<impl Matcher>,
+  match_unit: &'a MatchUnit<&Rule>,
   rewrite: &Option<Fixer>,
   diffs: &mut Vec<Diff<'a>>,
 ) -> Result<Option<T>> {
@@ -448,9 +460,7 @@ fn match_one_file<'a, T, P: PrintProcessor<T>>(
     diffs.extend(matches.map(|m| Diff::generate(m, matcher, rewrite)));
     return Ok(None);
   }
-  processor
-    .print_matches_by(matches.collect(), path, matcher)
-    .map(Some)
+  print_rule_matches(processor, matches.collect(), path, matcher).map(Some)
 }
 
 /// Injected languages edit the same file, so their diffs must be applied together.
