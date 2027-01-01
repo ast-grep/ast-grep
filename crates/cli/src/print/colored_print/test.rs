@@ -2,6 +2,7 @@
 
 use super::*;
 use ast_grep_config::{Fixer, GlobalRules, from_yaml_string};
+use ast_grep_core::Pattern;
 use ast_grep_language::{LanguageExt, SupportLang};
 use codespan_reporting::term::termcolor::Buffer;
 
@@ -332,6 +333,55 @@ fn test_print_rule_diffs() {
     assert!(text.contains("note[test-id]"), "{note}");
     assert!(text.contains(rewrite), "{note}");
   }
+}
+
+#[test]
+fn test_print_rule_diffs_with_expanded_start() {
+  let source = "// 1\n// 2\n// 3\n// 4\nold();\nfoo();\n";
+  let rule = r"
+id: test-id
+language: TypeScript
+rule: { pattern: foo(); }
+fix:
+  template: bar();
+  expandStart: { pattern: old(); }";
+  let rule: RuleConfig<SgLang> = from_yaml_string(rule, &GlobalRules::default())
+    .expect("should parse")
+    .pop()
+    .unwrap();
+  let grep = SgLang::from(SupportLang::TypeScript).ast_grep(source);
+  let matched = grep.root().find(&rule.matcher).expect("should match");
+  let diff = Diff::generate(matched, &rule.matcher, &rule.fixer[0]);
+  let mut printer = make_test_printer();
+  let buffer = printer
+    .get_processor()
+    .print_rule_diffs(vec![(diff, &rule)], Path::new("test.ts"))
+    .unwrap();
+  printer.process(buffer).unwrap();
+  assert!(get_text(&printer).contains("5  │-old();\n6  │-foo();\n  5│+bar();\n"));
+}
+
+#[test]
+fn test_print_diffs_merges_rewrites() {
+  let source = "// 1\n// 2\n// 3\n// 4\nfoo(1);\n// 6\nfoo(2);\n";
+  let lang = SgLang::from(SupportLang::TypeScript);
+  let pattern = Pattern::try_new("foo($A)", lang).expect("should parse");
+  let fixer = Fixer::from_str("bar($A)", &lang).expect("should parse");
+  let grep = lang.ast_grep(source);
+  let root = grep.root();
+  let matches = root.find_all(&pattern);
+  let diffs = matches
+    .map(|m| Diff::generate(m, &pattern, &fixer))
+    .collect();
+  let mut printer = make_test_printer();
+  let buffer = printer
+    .get_processor()
+    .print_diffs(diffs, Path::new("test.ts"))
+    .unwrap();
+  printer.process(buffer).unwrap();
+  let expected = "5  │-foo(1);\n  5│+bar(1);\n6 6│ // 6\n7  │-foo(2);\n  7│+bar(2);\n";
+  let text = get_text(&printer);
+  assert!(text.contains(expected), "{text}");
 }
 
 #[test]

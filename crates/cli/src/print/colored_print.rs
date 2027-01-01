@@ -279,17 +279,14 @@ impl PrintProcessor<Buffer> for ColoredProcessor {
       }
       print_rule_title(rule, &diff.node_match, &self.styles.rule, writer)?;
       if matches!(display_style, DisplayStyle::Rich) {
-        let source = diff.get_root_text();
-        let new_str = format!(
-          "{}{}{}",
-          &source[..range.start],
-          diff.replacement,
-          &source[start..],
-        );
-        self
-          .styles
-          .diff
-          .print_diff(source, &new_str, writer, context)?;
+        self.styles.diff.print_edit(
+          diff.get_root_text(),
+          range.clone(),
+          diff.start_line(),
+          &diff.replacement,
+          writer,
+          context,
+        )?;
       }
       if matches!(display_style, DisplayStyle::Medium | DisplayStyle::Rich) {
         let notes = self.markdown.render_note(rule);
@@ -437,9 +434,10 @@ fn print_diffs<W: WriteColor>(
     return Ok(());
   };
   let source = first_diff.get_root_text();
+  let line = first_diff.start_line();
   let range = first_diff.range;
   let mut start = range.end;
-  let mut new_str = format!("{}{}", &source[..range.start], first_diff.replacement);
+  let mut new_str = first_diff.replacement;
   for diff in diffs {
     let range = diff.range;
     // skip overlapping diff
@@ -450,7 +448,9 @@ fn print_diffs<W: WriteColor>(
     new_str.push_str(&diff.replacement);
     start = range.end;
   }
-  new_str.push_str(&source[start..]);
-  styles.diff.print_diff(source, &new_str, writer, context)?;
+  let edit = range.start..start;
+  styles
+    .diff
+    .print_edit(source, edit, line, &new_str, writer, context)?;
   Ok(())
 }
