@@ -1,6 +1,6 @@
 use crate::lang::SgLang;
 use ansi_term::Style;
-use ast_grep_core::{Pattern, matcher::DumpPattern};
+use ast_grep_core::{Language, Pattern, matcher::DumpPattern};
 use ast_grep_language::LanguageExt;
 use clap::ValueEnum;
 use tree_sitter as ts;
@@ -53,7 +53,9 @@ impl DebugFormat {
   }
 
   pub fn debug_tree(&self, src: &str, lang: SgLang, colored: bool) {
-    let root = lang.ast_grep(src);
+    // parse what the matcher parses: many languages need an expando char to accept meta variables
+    let query = lang.pre_process_pattern(src);
+    let root = lang.ast_grep(&query);
     match self {
       DebugFormat::Pattern => {
         debug_assert!(false, "debug_tree cannot be called with Pattern")
@@ -62,11 +64,13 @@ impl DebugFormat {
         eprintln!("Debug Sexp:\n{}", root.root().get_inner_node().to_sexp());
       }
       DebugFormat::Ast => {
-        let dumped = dump_node(root.root().get_inner_node());
+        let mut dumped = dump_node(root.root().get_inner_node());
+        dumped.map_columns(&query, src);
         eprintln!("Debug AST:\n{}", dumped.ast(colored));
       }
       DebugFormat::Cst => {
-        let dumped = dump_node(root.root().get_inner_node());
+        let mut dumped = dump_node(root.root().get_inner_node());
+        dumped.map_columns(&query, src);
         eprintln!("Debug CST:\n{}", dumped.cst(colored));
       }
     }
@@ -156,6 +160,20 @@ impl DumpNode {
       .helper(&mut result, &fmt, 0)
       .expect("should write string");
     result
+  }
+
+  /// Maps columns of the pre-processed query back to the query the user wrote.
+  /// An expando char replaces exactly one `$`, but it can take more than one byte.
+  fn map_columns(&mut self, processed: &str, src: &str) {
+    for pos in [&mut self.start, &mut self.end] {
+      let processed_line = processed.split('\n').nth(pos.row).unwrap_or_default();
+      let src_line = src.split('\n').nth(pos.row).unwrap_or_default();
+      let chars = processed_line[..pos.column].chars().count();
+      pos.column = src_line.chars().take(chars).map(char::len_utf8).sum();
+    }
+    for child in &mut self.children {
+      child.map_columns(processed, src);
+    }
   }
 
   fn helper(&self, result: &mut String, fmt: &DumpFmt, depth: usize) -> FmtResult {

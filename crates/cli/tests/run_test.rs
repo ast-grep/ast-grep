@@ -437,6 +437,24 @@ fn test_debug_query() -> Result<()> {
 }
 
 #[test]
+fn test_debug_query_tree_accepts_meta_var() -> Result<()> {
+  // `$` is not valid in identifiers of these languages, the matcher replaces it before parsing
+  for (lang, pattern) in [("py", "foo($A)"), ("cpp", "foo($A);"), ("cs", "foo($A);")] {
+    Command::new(cargo_bin!())
+      .args(["-p", pattern, "-l", lang, "--debug-query=ast"])
+      .assert()
+      .stderr(contains("identifier (0,4)-(0,6)"))
+      .stderr(contains("ERROR").not());
+    Command::new(cargo_bin!())
+      .args(["-p", pattern, "-l", lang, "--debug-query=sexp"])
+      .assert()
+      .stderr(contains("Debug Sexp"))
+      .stderr(contains("ERROR").not());
+  }
+  Ok(())
+}
+
+#[test]
 fn test_config_arg_in_default_run() -> Result<()> {
   let dir = create_test_files([("sgconfig.yml", "ruleDirs: []"), ("test.js", "alert(123)")])?;
   Command::new(cargo_bin!())
