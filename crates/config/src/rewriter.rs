@@ -7,7 +7,7 @@ use thiserror::Error;
 use crate::check_var::check_rewriter_fix;
 use crate::fixer::{Fixer, FixerError, SerializableFixer};
 use crate::rule::DeserializeEnv;
-use crate::{RuleCore, RuleCoreError, SerializableRuleCore};
+use crate::{DenyUnknownKeys, RuleCore, RuleCoreError, SerializableRuleCore};
 
 pub struct Rewriter {
   pub matcher: RuleCore,
@@ -32,6 +32,7 @@ pub enum RewriterErrorReason {
 }
 
 #[derive(Serialize, Deserialize, Clone, JsonSchema)]
+#[schemars(deny_unknown_fields)]
 pub struct SerializableRewriter {
   /// Unique, descriptive identifier, e.g., no-unused-variable
   pub id: String,
@@ -41,6 +42,17 @@ pub struct SerializableRewriter {
   pub fix: SerializableFixer,
   #[serde(flatten)]
   pub core: SerializableRuleCore,
+  // Must be the last flattened field so the rule core consumes its keys first.
+  #[serde(flatten, deserialize_with = "deny_unknown_rewriter_keys")]
+  #[schemars(skip)]
+  pub unknown_keys: DenyUnknownKeys,
+}
+
+fn deny_unknown_rewriter_keys<'de, D: serde::Deserializer<'de>>(
+  deserializer: D,
+) -> Result<DenyUnknownKeys, D::Error> {
+  const FIELDS: &[&str] = &["id", "fix", "rule", "constraints", "utils", "transform"];
+  DenyUnknownKeys::with_fields(deserializer, FIELDS)
 }
 
 impl SerializableRewriter {
@@ -67,5 +79,32 @@ impl SerializableRewriter {
       matcher: rewriter,
       fixer,
     })
+  }
+}
+
+#[cfg(test)]
+mod test {
+  use super::SerializableRewriter;
+  use crate::from_str;
+
+  #[test]
+  fn test_rewriter_rejects_unknown_keys() {
+    let src = "{ id: re, rule: { pattern: $A }, constraint: { A: { regex: ^x } }, fix: y }";
+    let Err(err) = from_str::<SerializableRewriter>(src) else {
+      panic!("unknown key `constraint` should be rejected");
+    };
+    let err = err.to_string();
+    let expected = "unknown field `constraint`, expected one of `id`, `fix`, `rule`, `constraints`, `utils`, `transform`";
+    assert!(err.contains(expected), "{err}");
+
+    let src = r"
+id: re
+rule: { pattern: $A }
+constraints: { A: { matches: startsWithX } }
+utils: { startsWithX: { regex: ^x } }
+transform: { B: { substring: { source: $A, startChar: 1 } } }
+fix: $B
+";
+    from_str::<SerializableRewriter>(src).expect("should parse");
   }
 }
