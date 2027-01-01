@@ -105,7 +105,22 @@ language: JavaScript
 role: item
 symbolType: constant
 rule:
-  pattern: 'export const $NAME = $VALUE;'
+  any:
+    - pattern: 'export const $NAME = $VALUE;'
+    # Match each declarator in a list, keeping single exports intact.
+    - kind: variable_declarator
+      has:
+        field: name
+        kind: identifier
+        pattern: $NAME
+      inside:
+        kind: lexical_declaration
+        regex: '^const\b'
+        has:
+          regex: '^,$'
+        inside:
+          kind: export_statement
+          field: declaration
 name: $NAME
 isExported: true
 ---
@@ -114,7 +129,42 @@ language: JavaScript
 role: item
 symbolType: variable
 rule:
-  pattern: 'export let $NAME = $VALUE;'
+  any:
+    - pattern: 'export let $NAME = $VALUE;'
+    - all:
+        - pattern: 'export let $NAME = $VALUE'
+        - has:
+            field: declaration
+            not:
+              has:
+                regex: '^,$'
+    - all:
+        - pattern: 'export let $NAME'
+        - has:
+            field: declaration
+            all:
+              - not:
+                  has:
+                    regex: '^,$'
+              - not:
+                  has:
+                    kind: variable_declarator
+                    has:
+                      field: value
+                      regex: '.'
+    - kind: variable_declarator
+      has:
+        field: name
+        kind: identifier
+        pattern: $NAME
+      inside:
+        kind: lexical_declaration
+        regex: '^let\b'
+        has:
+          regex: '^,$'
+        inside:
+          kind: export_statement
+          field: declaration
 name: $NAME
 isExported: true
 ---
