@@ -762,6 +762,104 @@ rule:
   assert_eq!(codes, vec!["only-in-tests"]);
 }
 
+#[tokio::test]
+async fn test_hover_at_diagnostic_start_and_overlapping_notes() {
+  let yamls = r"
+id: outer-fn
+language: Rust
+note: outer function note
+rule:
+  kind: function_item
+---
+id: inner-call
+language: Rust
+note: inner call note
+rule:
+  pattern: foo()
+";
+  let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let base = manifest_dir.canonicalize().unwrap();
+  let mut client = create_lsp_framed_with_base(yamls, base).await;
+
+  let workspace_uri = Uri::from_file_path(manifest_dir).unwrap();
+  let file_uri = Uri::from_file_path(manifest_dir.join("tests").join("hover_test.rs")).unwrap();
+  send_did_open_framed(
+    &mut client,
+    file_uri.as_str(),
+    "rust",
+    "fn main() {\n  foo();\n  bar();\n}\n",
+  )
+  .await;
+
+  let _ = wait_for_diagnostics_in_workspace(&mut client, workspace_uri.as_str())
+    .await
+    .expect("No diagnostics received");
+
+  // Hovering at the exact start position (line 0, char 0) of `fn main()` must return the note.
+  let hover_start_id = allocate_method_call_id();
+  client
+    .send(serde_json::json!({
+      "jsonrpc": "2.0",
+      "id": hover_start_id,
+      "method": "textDocument/hover",
+      "params": {
+        "textDocument": { "uri": file_uri.as_str() },
+        "position": { "line": 0, "character": 0 }
+      }
+    }))
+    .await
+    .unwrap();
+  let resp_start = wait_for_response(&mut client, hover_start_id)
+    .await
+    .expect("hover at start response");
+  assert_eq!(
+    resp_start["result"]["contents"]["value"],
+    "outer function note"
+  );
+
+  // Hovering at the exact start of nested `foo()` (line 1, char 2) returns the inner note.
+  let hover_inner_id = allocate_method_call_id();
+  client
+    .send(serde_json::json!({
+      "jsonrpc": "2.0",
+      "id": hover_inner_id,
+      "method": "textDocument/hover",
+      "params": {
+        "textDocument": { "uri": file_uri.as_str() },
+        "position": { "line": 1, "character": 2 }
+      }
+    }))
+    .await
+    .unwrap();
+  let resp_inner = wait_for_response(&mut client, hover_inner_id)
+    .await
+    .expect("hover at inner response");
+  assert_eq!(resp_inner["result"]["contents"]["value"], "inner call note");
+
+  // Hovering on line 2 (`bar();`), after `foo()` ends but still inside `fn main()`, falls back
+  // to the enclosing outer note instead of returning null.
+  let hover_after_inner_id = allocate_method_call_id();
+  client
+    .send(serde_json::json!({
+      "jsonrpc": "2.0",
+      "id": hover_after_inner_id,
+      "method": "textDocument/hover",
+      "params": {
+        "textDocument": { "uri": file_uri.as_str() },
+        "position": { "line": 2, "character": 2 }
+      }
+    }))
+    .await
+    .unwrap();
+  let resp_after_inner = wait_for_response(&mut client, hover_after_inner_id)
+    .await
+    .expect("hover after inner response");
+  assert_eq!(
+    resp_after_inner["result"]["contents"]["value"],
+    "outer function note"
+  );
+}
+
 // Custom LSP Codec for Content-Length framed JSON-RPC
 #[derive(Default)]
 pub struct LspCodec;
