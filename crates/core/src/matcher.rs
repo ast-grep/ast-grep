@@ -59,12 +59,12 @@ pub trait MatcherExt: Matcher {
   }
 
   fn find_node<'tree, D: Doc>(&self, node: Node<'tree, D>) -> Option<NodeMatch<'tree, D>> {
-    for n in node.dfs() {
-      if let Some(ret) = self.match_node(n.clone()) {
-        return Some(ret);
-      }
-    }
-    None
+    let empty = MetaVarEnv::new();
+    node.dfs().find_map(|n| {
+      let mut env = Cow::Borrowed(&empty);
+      let matched = self.match_node_with_env(n, &mut env)?;
+      Some(NodeMatch::new(matched, env.into_owned()))
+    })
   }
 }
 
