@@ -163,7 +163,7 @@ dependencies = [
  "serde-saphyr",
  "serde-value",
  "serde_regex",
- "thiserror 2.0.27",
+ "thiserror 2.0.32",
  "tree-sitter-typescript",
 ]
 
@@ -173,7 +173,7 @@ version = "0.51.4"
 dependencies = [
  "bit-set",
  "regex",
- "thiserror 2.0.27",
+ "thiserror 2.0.32",
  "tree-sitter",
  "tree-sitter-typescript",
 ]
@@ -188,7 +188,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "target-tuple",
- "thiserror 2.0.27",
+ "thiserror 2.0.32",
  "tree-sitter",
 ]
 
@@ -275,7 +275,7 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
- "thiserror 2.0.27",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -1499,7 +1499,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60dc65c0ff1a7ae1294b0c67b9f14baf70b644404010370171787bfac1038fc0"
 dependencies = [
  "libredox",
- "thiserror 2.0.27",
+ "thiserror 2.0.32",
 ]
 
 [[package]]
@@ -1701,7 +1701,7 @@ dependencies = [
  "strum",
  "strum_macros",
  "syn 2.0.119",
- "thiserror 2.0.27",
+ "thiserror 2.0.32",
  "typed-builder",
 ]
 
@@ -1976,7 +1976,7 @@ dependencies = [
  "lazy-regex",
  "minimad",
  "serde",
- "thiserror 2.0.27",
+ "thiserror 2.0.32",
  "unicode-width 0.1.14",
 ]
 
@@ -1988,7 +1988,7 @@ checksum = "23493cf1be461ed14d2c81bf1d39dcea17c8095d4f623b1a1292ea212f6b88ed"
 dependencies = [
  "coolor",
  "crossterm",
- "thiserror 2.0.27",
+ "thiserror 2.0.32",
  "xterm-query",
 ]
 
@@ -2009,11 +2009,11 @@ dependencies = [
 
 [[package]]
 name = "thiserror"
-version = "2.0.27"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ea02127266918ef4da7ab8c4599b7fbd21e7bc6627fc2454b9834b3a17cfb7c6"
+checksum = "9e8694ddce8283bcba300341399ee0ec1700ca7765170f9b03f85e5ec829a35c"
 dependencies = [
- "thiserror-impl 2.0.27",
+ "thiserror-impl 2.0.32",
 ]
 
 [[package]]
@@ -2029,9 +2029,9 @@ dependencies = [
 
 [[package]]
 name = "thiserror-impl"
-version = "2.0.27"
+version = "2.0.32"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8affb847cf9e2042115052c2c7103652ebffd3a83225849e2434b0266e7a0e1f"
+checksum = "dfb610aeb9fc84e5366be6490386efb0ea1525a3a194ddb143c6b2bfe6478a79"
 dependencies = [
  "proc-macro2",
  "quote",
