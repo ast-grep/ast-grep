@@ -298,3 +298,43 @@ class Counter {
 "#,
   );
 }
+
+#[test]
+fn cpp_rules_extract_member_templates_and_skip_friends() {
+  const RULES: &str = include_str!("../src/default_rules/cpp.yml");
+  common::assert_outline_snapshot(
+    SupportLang::Cpp,
+    RULES,
+    r#"
+class Box {
+public:
+  explicit Box(int v);
+  template<class Y> Box(Y y);
+  template<class Y> void declared(Y y);
+  template<class Y> void defined(Y y) {}
+  template<class Y> static int counted(Y y);
+  template<class Y> Y* pointed(Y y);
+  template<class Y> friend void seen(Y y);
+  friend void swap(Box &a, Box &b);
+#ifdef FEATURE
+  template<class Y> void guarded(Y y);
+#else
+  template<class Y> void fallback(Y y) {}
+#endif
+  template<class Y> template<class Z> void nested(Z z);
+};
+"#,
+    r#"
+- Class item exported Box
+  - Constructor private Box
+  - Constructor private Box
+  - Method private declared
+  - Method private defined
+  - Method private counted
+  - Method private pointed
+  - Method private guarded
+  - Method private fallback
+  - Method private nested
+"#,
+  );
+}
